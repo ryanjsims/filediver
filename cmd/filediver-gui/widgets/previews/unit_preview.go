@@ -620,30 +620,30 @@ func (pv *UnitPreviewState) removeRenderedObject(nodeId stingray.Hash) {
 	}
 	delete(pv.nodes, nodeId)
 
-	for _, hash := range node.children {
-		if _, contains := pv.nodes[hash.Name]; contains {
-			pv.removeRenderedObject(hash.Name)
+	for _, childId := range node.children {
+		if _, contains := pv.nodes[childId.Name]; contains {
+			pv.removeRenderedObject(childId.Name)
 		}
 		// several rendered objects may map to the same unit resource, so check if its already been removed
-		if _, contains := pv.objects[hash]; !contains {
+		if _, contains := pv.objects[childId]; !contains {
 			return
 		}
-		for name := range pv.objects[hash] {
-			pv.objects[hash][name].delete(pv.ml)
-			pv.boundingBoxes[hash][name].delete(pv.ml)
+		for name := range pv.objects[childId] {
+			pv.objects[childId][name].delete(pv.ml)
+			pv.boundingBoxes[childId][name].delete(pv.ml)
 		}
-		pv.skeletons[hash].delete(pv.ml)
-		delete(pv.objects, hash)
-		delete(pv.boundingBoxes, hash)
-		delete(pv.skeletons, hash)
-		delete(pv.objectsShown, hash)
-		delete(pv.objectsSelected, hash)
-		delete(pv.objectsShownDefault, hash)
-		delete(pv.aabb, hash)
-		delete(pv.aabbMat, hash)
-		delete(pv.meshPositions, hash)
-		delete(pv.meshNormals, hash)
-		delete(pv.skeletonPositions, hash)
+		pv.skeletons[childId].delete(pv.ml)
+		delete(pv.objects, childId)
+		delete(pv.boundingBoxes, childId)
+		delete(pv.skeletons, childId)
+		delete(pv.objectsShown, childId)
+		delete(pv.objectsSelected, childId)
+		delete(pv.objectsShownDefault, childId)
+		delete(pv.aabb, childId)
+		delete(pv.aabbMat, childId)
+		delete(pv.meshPositions, childId)
+		delete(pv.meshNormals, childId)
+		delete(pv.skeletonPositions, childId)
 	}
 }
 
