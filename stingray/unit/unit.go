@@ -567,14 +567,14 @@ type Header struct {
 
 type Mesh struct {
 	Info        MeshInfo
-	Positions   [][3]float32
-	UVCoords    [][][2]float32
+	Positions   []mgl32.Vec3
+	UVCoords    [][]mgl32.Vec2
 	Colors      [][][4]uint8
-	Normals     [][3]float32
-	Tangents    [][4]float32
-	Bitangents  [][3]float32
+	Normals     []mgl32.Vec3
+	Tangents    []mgl32.Vec4
+	Bitangents  []mgl32.Vec3
 	BoneIndices [][][4]uint8
-	BoneWeights [][4]float32
+	BoneWeights []mgl32.Vec4
 	Indices     [][]uint32
 }
 
@@ -658,23 +658,23 @@ func loadMesh(gpuR io.ReadSeeker, unitInfo *Info, info MeshInfo, layout MeshLayo
 		}
 		totalIndices += int(group.NumIndices)
 	}
-	mesh.Positions = make([][3]float32, 0, totalVertices)
-	mesh.UVCoords = make([][][2]float32, uvCoordLayers)
+	mesh.Positions = make([]mgl32.Vec3, 0, totalVertices)
+	mesh.UVCoords = make([][]mgl32.Vec2, uvCoordLayers)
 	for layer := 0; layer < int(uvCoordLayers); layer++ {
-		mesh.UVCoords[layer] = make([][2]float32, 0, totalVertices)
+		mesh.UVCoords[layer] = make([]mgl32.Vec2, 0, totalVertices)
 	}
 	mesh.Colors = make([][][4]uint8, colorLayers)
 	for layer := 0; layer < int(colorLayers); layer++ {
 		mesh.Colors[layer] = make([][4]uint8, 0, totalVertices)
 	}
-	mesh.Normals = make([][3]float32, 0, totalVertices)
-	mesh.Tangents = make([][4]float32, 0, totalVertices)
-	mesh.Bitangents = make([][3]float32, 0, totalVertices)
+	mesh.Normals = make([]mgl32.Vec3, 0, totalVertices)
+	mesh.Tangents = make([]mgl32.Vec4, 0, totalVertices)
+	mesh.Bitangents = make([]mgl32.Vec3, 0, totalVertices)
 	mesh.BoneIndices = make([][][4]uint8, boneIdxLayers)
 	for layer := 0; layer < int(boneIdxLayers); layer++ {
 		mesh.BoneIndices[layer] = make([][4]uint8, 0, totalVertices)
 	}
-	mesh.BoneWeights = make([][4]float32, 0, totalVertices)
+	mesh.BoneWeights = make([]mgl32.Vec4, 0, totalVertices)
 	for groupIdx, group := range info.Groups {
 		vertexOffsets = append(vertexOffsets, uint32(len(mesh.Positions)))
 		for i := range actualGroupVertexCount[groupIdx] {
@@ -887,12 +887,12 @@ func LoadTerrain(terrainInfo TerrainInfo) (Mesh, error) {
 		percent := float32(value) / 65535.0
 		return (percent - 0.5) * (max - min)
 	}
-	vertices := make([][3]float32, 0)
+	vertices := make([]mgl32.Vec3, 0)
 	indices := make([]uint32, 0)
-	uvs := make([][2]float32, 0)
-	normals := make([][3]float32, 0)
-	tangents := make([][4]float32, 0)
-	bitangents := make([][3]float32, 0)
+	uvs := make([]mgl32.Vec2, 0)
+	normals := make([]mgl32.Vec3, 0)
+	tangents := make([]mgl32.Vec4, 0)
+	bitangents := make([]mgl32.Vec3, 0)
 	up := mgl32.Vec3{0, 1, 1}
 	var maxHeight float32 = -math.MaxFloat32
 	for y := range terrainInfo.Textures[0].Resolution {
@@ -948,7 +948,7 @@ func LoadTerrain(terrainInfo TerrainInfo) (Mesh, error) {
 	var mesh Mesh
 	mesh.Positions = vertices
 	mesh.Indices = [][]uint32{indices}
-	mesh.UVCoords = [][][2]float32{uvs}
+	mesh.UVCoords = [][]mgl32.Vec2{uvs}
 	mesh.Normals = normals
 	mesh.Tangents = tangents
 	mesh.Bitangents = bitangents

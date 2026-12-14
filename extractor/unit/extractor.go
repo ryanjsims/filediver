@@ -1016,6 +1016,26 @@ func AddTerrainMaterial(ctx *extractor.Context, doc *gltf.Document, imgOpts *ext
 	return &matIdx
 }
 
+func minMaxFloat32Vec3(data []mgl32.Vec3) ([3]float32, [3]float32) {
+	min := [3]float32{math.MaxFloat32, math.MaxFloat32, math.MaxFloat32}
+	max := [3]float32{-math.MaxFloat32, -math.MaxFloat32, -math.MaxFloat32}
+	for _, v := range data {
+		for i, x := range v {
+			min[i] = float32(math.Min(float64(min[i]), float64(x)))
+			max[i] = float32(math.Max(float64(max[i]), float64(x)))
+		}
+	}
+	return min, max
+}
+
+func writeVec3Position(doc *gltf.Document, data []mgl32.Vec3) uint32 {
+	index := modeler.WriteAccessor(doc, gltf.TargetArrayBuffer, data)
+	min, max := minMaxFloat32Vec3(data)
+	doc.Accessors[index].Min = min[:]
+	doc.Accessors[index].Max = max[:]
+	return index
+}
+
 func AddTerrain(ctx *extractor.Context, doc *gltf.Document, unitInfo *unit.Info, meshNodes *[]uint32) []uint32 {
 	terrainNodes := make([]uint32, 0)
 	var matIdx *uint32
@@ -1038,9 +1058,9 @@ func AddTerrain(ctx *extractor.Context, doc *gltf.Document, unitInfo *unit.Info,
 			Primitives: []*gltf.Primitive{{
 				Indices: gltf.Index(modeler.WriteIndices(doc, mesh.Indices[0])),
 				Attributes: gltf.Attribute{
-					gltf.POSITION:   modeler.WritePosition(doc, mesh.Positions),
-					gltf.NORMAL:     modeler.WriteNormal(doc, mesh.Normals),
-					gltf.TANGENT:    modeler.WriteTangent(doc, mesh.Tangents),
+					gltf.POSITION:   writeVec3Position(doc, mesh.Positions),
+					gltf.NORMAL:     modeler.WriteAccessor(doc, gltf.TargetArrayBuffer, mesh.Normals),
+					gltf.TANGENT:    modeler.WriteAccessor(doc, gltf.TargetArrayBuffer, mesh.Tangents),
 					gltf.TEXCOORD_0: modeler.WriteTextureCoord(doc, mesh.UVCoords[0]),
 				},
 				Material: matIdx,

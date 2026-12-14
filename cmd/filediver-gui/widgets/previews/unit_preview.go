@@ -77,6 +77,53 @@ type unitPreviewPrimitive struct {
 	hasVisibilityMasks int32
 }
 
+func (obj *unitPreviewPrimitive) loadIndices(indices [][]uint32) {
+	obj.numIndices = make([]int32, len(indices))
+	obj.indexType = make([]uint32, len(indices))
+	for group, indices := range indices {
+		gl.BindBuffer(gl.ELEMENT_ARRAY_BUFFER, obj.ibos[group])
+		gl.BufferData(gl.ELEMENT_ARRAY_BUFFER, len(indices)*4, gl.Ptr(indices), gl.STATIC_DRAW)
+		obj.numIndices[group] = int32(len(indices))
+		obj.indexType[group] = gl.UNSIGNED_INT
+	}
+
+	gl.BindBuffer(gl.ELEMENT_ARRAY_BUFFER, 0)
+}
+
+func (obj *unitPreviewPrimitive) setupInstanceMatrices() {
+	// Setup instance model/normal matrix attributes
+	gl.BindBuffer(gl.ARRAY_BUFFER, obj.imbo)
+	defer gl.BindBuffer(gl.ARRAY_BUFFER, 0)
+
+	gl.EnableVertexAttribArray(7)
+	gl.VertexAttribPointerWithOffset(7, 4, gl.FLOAT, false, 7*16, uintptr(0*16))
+	gl.VertexAttribDivisor(7, 1)
+
+	gl.EnableVertexAttribArray(8)
+	gl.VertexAttribPointerWithOffset(8, 4, gl.FLOAT, false, 7*16, uintptr(1*16))
+	gl.VertexAttribDivisor(8, 1)
+
+	gl.EnableVertexAttribArray(9)
+	gl.VertexAttribPointerWithOffset(9, 4, gl.FLOAT, false, 7*16, uintptr(2*16))
+	gl.VertexAttribDivisor(9, 1)
+
+	gl.EnableVertexAttribArray(10)
+	gl.VertexAttribPointerWithOffset(10, 4, gl.FLOAT, false, 7*16, uintptr(3*16))
+	gl.VertexAttribDivisor(10, 1)
+
+	gl.EnableVertexAttribArray(11)
+	gl.VertexAttribPointerWithOffset(11, 3, gl.FLOAT, false, 7*16, uintptr(4*16))
+	gl.VertexAttribDivisor(11, 1)
+
+	gl.EnableVertexAttribArray(12)
+	gl.VertexAttribPointerWithOffset(12, 3, gl.FLOAT, false, 7*16, uintptr(5*16))
+	gl.VertexAttribDivisor(12, 1)
+
+	gl.EnableVertexAttribArray(13)
+	gl.VertexAttribPointerWithOffset(13, 3, gl.FLOAT, false, 7*16, uintptr(6*16))
+	gl.VertexAttribDivisor(13, 1)
+}
+
 func (obj *unitPreviewPrimitive) generate(numIbos int32) {
 	gl.GenVertexArrays(1, &obj.vao)
 	gl.GenBuffers(1, &obj.vbo)
@@ -128,6 +175,257 @@ var armorCamos = []enum.CamouflageType{
 	enum.CamouflageType_Crimson,
 }
 
+type unitPreviewBoundingBox struct {
+	primitive unitPreviewPrimitive
+	extents   [2]mgl32.Vec3
+	matrix    mgl32.Mat4
+}
+
+func (u *unitPreviewBoundingBox) delete(ml *preview_mats.MaterialManager) {
+	u.primitive.delete(ml)
+	u.matrix = mgl32.Ident4()
+	clear(u.extents[:])
+}
+
+var aabbIndices = [12 * 3]uint32{
+	1, 2, 0,
+	1, 3, 2,
+	0, 6, 4,
+	0, 2, 6,
+	4, 7, 5,
+	4, 6, 7,
+	5, 3, 1,
+	5, 7, 3,
+	2, 3, 7,
+	2, 7, 6,
+	0, 4, 5,
+	0, 5, 1,
+}
+
+func (u *unitPreviewBoundingBox) vertices() [8]mgl32.Vec3 {
+	return [8]mgl32.Vec3{
+		{u.extents[0][0], u.extents[0][1], u.extents[0][2]},
+		{u.extents[0][0], u.extents[0][1], u.extents[1][2]},
+		{u.extents[0][0], u.extents[1][1], u.extents[0][2]},
+		{u.extents[0][0], u.extents[1][1], u.extents[1][2]},
+		{u.extents[1][0], u.extents[0][1], u.extents[0][2]},
+		{u.extents[1][0], u.extents[0][1], u.extents[1][2]},
+		{u.extents[1][0], u.extents[1][1], u.extents[0][2]},
+		{u.extents[1][0], u.extents[1][1], u.extents[1][2]},
+	}
+}
+
+type unitPreviewSkeleton struct {
+	primitive unitPreviewPrimitive
+	positions []mgl32.Vec3
+}
+
+func (s *unitPreviewSkeleton) load(info *unit.Info, boneMap map[stingray.ThinHash]uint8) {
+	skeletonVertices := make([]mgl32.Vec3, 0)
+	skeletonBoneWeights := make([]mgl32.Vec4, 0)
+	skeletonBoneIndices := make([][4]uint8, 0)
+	skeletonIndices := make([]uint32, 0)
+	root := info.Bones[0]
+	var recurseSkeleton func(unit.Bone) uint32
+	recurseSkeleton = func(curr unit.Bone) uint32 {
+		currentVertex := uint32(len(skeletonVertices))
+		skeletonVertices = append(skeletonVertices, curr.Matrix.Mul4x1(mgl32.Vec4{0.0, 0.0, 0.0, 1.0}).Vec3())
+		if boneIdx, contains := boneMap[curr.NameHash]; contains {
+			skeletonBoneWeights = append(skeletonBoneWeights, mgl32.Vec4{1.0, 0.0, 0.0, 0.0})
+			skeletonBoneIndices = append(skeletonBoneIndices, [4]uint8{boneIdx})
+		} else {
+			skeletonBoneWeights = append(skeletonBoneWeights, mgl32.Vec4{1.0, 0.0, 0.0, 0.0})
+			skeletonBoneIndices = append(skeletonBoneIndices, [4]uint8{0})
+		}
+		for _, idx := range curr.Children {
+			childVertexIdx := recurseSkeleton(info.Bones[idx])
+			skeletonIndices = append(skeletonIndices, currentVertex, childVertexIdx)
+		}
+		return currentVertex
+	}
+	recurseSkeleton(root)
+
+	if len(skeletonIndices) > 0 {
+		skeletonDataLength := len(skeletonVertices)*3*4 + len(skeletonBoneIndices)*4 + len(skeletonBoneWeights)*4*4
+		offset := 0
+
+		skeleton := unitPreviewPrimitive{}
+		skeleton.generate(1)
+		gl.BindVertexArray(skeleton.vao)
+		gl.BindBuffer(gl.ARRAY_BUFFER, skeleton.vbo)
+		gl.BufferData(gl.ARRAY_BUFFER, skeletonDataLength, nil, gl.STATIC_DRAW)
+
+		gl.BufferSubData(gl.ARRAY_BUFFER, offset, len(skeletonVertices)*3*4, gl.Ptr(skeletonVertices))
+		gl.VertexAttribPointerWithOffset(0, 3, gl.FLOAT, false, 3*4, uintptr(offset))
+		gl.EnableVertexAttribArray(0)
+		offset += len(skeletonVertices) * 3 * 4
+
+		if len(skeletonBoneIndices) > 0 {
+			gl.BufferSubData(gl.ARRAY_BUFFER, offset, len(skeletonBoneIndices)*4, gl.Ptr(skeletonBoneIndices))
+			gl.VertexAttribIPointerWithOffset(14, 4, gl.UNSIGNED_BYTE, 4, uintptr(offset))
+			gl.EnableVertexAttribArray(14)
+			offset += len(skeletonBoneIndices) * 4
+
+			gl.BufferSubData(gl.ARRAY_BUFFER, offset, len(skeletonBoneWeights)*4*4, gl.Ptr(skeletonBoneWeights))
+			gl.VertexAttribPointerWithOffset(15, 4, gl.FLOAT, false, 4*4, uintptr(offset))
+			gl.EnableVertexAttribArray(15)
+			offset += len(skeletonBoneWeights) * 4 * 4
+		}
+
+		skeleton.loadIndices([][]uint32{skeletonIndices})
+		skeleton.setupInstanceMatrices()
+
+		skeleton.numVertices = int32(len(skeletonVertices))
+
+		s.positions = skeletonVertices
+		s.primitive = skeleton
+	}
+
+	gl.BindBuffer(gl.ARRAY_BUFFER, 0)
+	gl.BindBuffer(gl.ELEMENT_ARRAY_BUFFER, 0)
+	gl.BindVertexArray(0)
+}
+
+func (u *unitPreviewSkeleton) delete(ml *preview_mats.MaterialManager) {
+	u.primitive.delete(ml)
+	u.positions = u.positions[:0]
+}
+
+type unitPreviewObject struct {
+	instanceMatrices []float32
+	primitive        unitPreviewPrimitive
+	boundingBox      unitPreviewBoundingBox
+	shown            bool
+	shownDefault     bool
+	selected         bool
+
+	positions []mgl32.Vec3
+	normals   []mgl32.Vec3
+
+	name string
+}
+
+func (u *unitPreviewObject) initDrawList() {
+	if u.instanceMatrices == nil {
+		u.instanceMatrices = make([]float32, 0)
+	}
+}
+
+func (u *unitPreviewObject) delete(ml *preview_mats.MaterialManager) {
+	u.primitive.delete(ml)
+	u.boundingBox.delete(ml)
+	u.instanceMatrices = u.instanceMatrices[:0]
+	u.positions = u.positions[:0]
+	u.normals = u.normals[:0]
+}
+
+type unitPreviewUnit struct {
+	override     stingray.FileID
+	stateMachine stingray.FileID
+	skeleton     unitPreviewSkeleton
+
+	objects        []unitPreviewObject
+	namesToObjects map[string]int
+}
+
+func (u *unitPreviewUnit) drawMaterialSettings(flags imgui.TreeNodeFlags) {
+	for idx := range u.objects {
+		color := imgui.StyleColorVec4(imgui.ColText)
+		if !u.objects[idx].shown {
+			color = imgui.StyleColorVec4(imgui.ColTextDisabled)
+		}
+		if !imutils.TreeNodeExcf(*color, flags, "%s %s", fnt.I.DeployedCode, u.objects[idx].name) {
+			continue
+		}
+
+		var icon string
+		if u.objects[idx].shown {
+			icon = fnt.I.Visibility
+		} else {
+			icon = fnt.I.VisibilityOff
+		}
+		rootPos := imgui.CursorScreenPos()
+		size := imgui.NewVec2(imgui.ContentRegionAvail().X, imgui.FontSize())
+		imutils.Textcf(*color, "%v Toggle Visibility", icon)
+		imgui.SetCursorScreenPos(rootPos)
+		imgui.SetNextItemAllowOverlap()
+		if imgui.InvisibleButton("btnMesh", size) {
+			u.objects[idx].shown = !u.objects[idx].shown
+		}
+		for idx := range u.objects[idx].primitive.materials {
+			u.objects[idx].primitive.materials[idx].DrawTree(flags, color, u.objects[idx].shown)
+		}
+		imgui.TreePop()
+	}
+}
+
+func (u *unitPreviewUnit) reinit(defaultShown map[string]bool, ml *preview_mats.MaterialManager) {
+	if u.objects == nil {
+		u.objects = make([]unitPreviewObject, 0)
+		u.namesToObjects = make(map[string]int)
+	}
+	// If a user has hidden a mesh, don't unhide it when we update the asset overrides
+	// but also make sure the correct mesh names are being used
+	contained := make(map[string]int)
+	remove := make([]int, 0)
+	for idx := range u.objects {
+		if _, contains := defaultShown[u.objects[idx].name]; !contains {
+			u.objects[idx].delete(ml)
+			remove = append(remove, idx)
+			continue
+		}
+		contained[u.objects[idx].name] = idx
+	}
+	for name, shown := range defaultShown {
+		if _, contains := contained[name]; !contains {
+			u.objects = append(u.objects, unitPreviewObject{
+				shown:        shown,
+				shownDefault: shown,
+				selected:     shown,
+				name:         name,
+			})
+		}
+	}
+	if len(remove) != 0 {
+		offset := 0
+		var newObjects []unitPreviewObject
+		for _, idx := range remove {
+			newObjects = append(newObjects, u.objects[offset:idx]...)
+			offset = idx
+		}
+		newObjects = append(newObjects, u.objects[offset:]...)
+		u.objects = newObjects
+	}
+	for idx, object := range u.objects {
+		u.namesToObjects[object.name] = idx
+	}
+}
+
+func (u *unitPreviewUnit) init(defaultShown map[string]bool) {
+	if u.objects == nil {
+		u.objects = make([]unitPreviewObject, 0)
+		u.namesToObjects = make(map[string]int)
+	}
+	for name, shown := range defaultShown {
+		u.namesToObjects[name] = len(u.objects)
+		u.objects = append(u.objects, unitPreviewObject{
+			shown:        shown,
+			shownDefault: shown,
+			selected:     shown,
+			name:         name,
+		})
+	}
+}
+
+func (u *unitPreviewUnit) delete(ml *preview_mats.MaterialManager) {
+	u.skeleton.delete(ml)
+	for name := range u.objects {
+		u.objects[name].primitive.delete(ml)
+	}
+	u.override.Name.Value = 0
+	u.stateMachine.Name.Value = 0
+}
+
 type UnitPreviewState struct {
 	fb *widgets.GLViewState
 	ml *preview_mats.MaterialManager
@@ -140,20 +438,7 @@ type UnitPreviewState struct {
 
 	getOverride func(stingray.FileID) stingray.FileID
 
-	objectDrawList       map[stingray.FileID]map[string][]float32
-	objects              map[stingray.FileID]map[string]unitPreviewPrimitive
-	boundingBoxes        map[stingray.FileID]map[string]unitPreviewPrimitive
-	objectsShown         map[stingray.FileID]map[string]bool
-	objectsShownDefault  map[stingray.FileID]map[string]bool
-	objectsSelected      map[stingray.FileID]map[string]bool
-	aabb                 map[stingray.FileID]map[string][2]mgl32.Vec3 // Axis-aligned bounding box. Multiply vertices with aabbMat first.
-	aabbMat              map[stingray.FileID]map[string]mgl32.Mat4
-	meshPositions        map[stingray.FileID]map[string][][3]float32 // For fitting mesh to screen and debug info
-	meshNormals          map[stingray.FileID]map[string][][3]float32
-	objectOverrides      map[stingray.FileID]stingray.FileID
-	objectsStateMachines map[stingray.FileID]stingray.FileID
-	skeletons            map[stingray.FileID]unitPreviewPrimitive
-	skeletonPositions    map[stingray.FileID][]mgl32.Vec3
+	units map[stingray.FileID]unitPreviewUnit
 
 	treeViewShown bool
 	treeViewDrawn bool
@@ -281,11 +566,9 @@ func NewUnitPreview(
 
 func (pv *UnitPreviewState) Delete() {
 	pv.fb.Delete()
-	for hash := range pv.objects {
-		for name := range pv.objects[hash] {
-			pv.objects[hash][name].delete(pv.ml)
-			pv.boundingBoxes[hash][name].delete(pv.ml)
-		}
+	for hash, unit := range pv.units {
+		unit.delete(pv.ml)
+		delete(pv.units, hash)
 	}
 	pv.ml.Delete()
 }
@@ -293,13 +576,13 @@ func (pv *UnitPreviewState) Delete() {
 func (pv *UnitPreviewState) UpdateAssetOverrides(entityInfo *entity.Entity) {
 	pv.ml.SetEntity(entityInfo)
 	pv.ml.ClearTextureData()
-	for fileID := range pv.objects {
+	for fileID, unit := range pv.units {
 		if fileID.Type.Value == 0x0 {
 			// not actually a file
 			continue
 		}
 		overrideID := pv.getOverride(fileID)
-		if overrideID != pv.objectOverrides[fileID] && pv.rootHash.Name != fileID.Name {
+		if overrideID != unit.override && pv.rootHash.Name != fileID.Name {
 			switch fileID.Type {
 			case UNIT:
 				unitMainData, _, _ := pv.getResource(fileID, stingray.DataMain)
@@ -309,7 +592,6 @@ func (pv *UnitPreviewState) UpdateAssetOverrides(entityInfo *entity.Entity) {
 					fmt.Printf("Failed to update override for %v.%v: %v\n", pv.lookupHash(fileID.Name), pv.lookupHash(fileID.Type), err)
 					break
 				}
-				pv.objectOverrides[fileID] = overrideID
 			case SPEEDTREE:
 				speedtreeMainData, _, _ := pv.getResource(fileID, stingray.DataMain)
 				speedtreeGpuData, _, _ := pv.getResource(fileID, stingray.DataGPU)
@@ -318,7 +600,6 @@ func (pv *UnitPreviewState) UpdateAssetOverrides(entityInfo *entity.Entity) {
 					fmt.Printf("Failed to update override for %v.%v: %v\n", pv.lookupHash(fileID.Name), pv.lookupHash(fileID.Type), err)
 					break
 				}
-				pv.objectOverrides[fileID] = overrideID
 			case PREFAB:
 				prefabMainData, _, _ := pv.getResource(fileID, stingray.DataMain)
 				node, contains := pv.nodes[fileID.Name]
@@ -334,36 +615,42 @@ func (pv *UnitPreviewState) UpdateAssetOverrides(entityInfo *entity.Entity) {
 				}
 				node.children = children
 				pv.nodes[fileID.Name] = node
-				pv.objectOverrides[fileID] = overrideID
 			}
+			unit.override = overrideID
 			continue
 		}
 
 		armorInfo := pv.getArmorInfo(fileID.Name)
-		for mesh := range pv.objects[fileID] {
-			for group := range pv.objects[fileID][mesh].materials {
+		for mesh := range unit.objects {
+			object := unit.objects[mesh]
+			materials := object.primitive.materials
+			for group := range materials {
 				var mat *material.Material
-				materialID := pv.objects[fileID][mesh].materials[group].ID()
+				materialID := materials[group].ID()
 				materialOverrideID := pv.getOverride(materialID)
-				if materialOverrideID != pv.objects[fileID][mesh].materials[group].GetOverride() {
+				if materialOverrideID != materials[group].GetOverride() {
 					mat, _ = loadMaterialInfo(pv.getResource, materialID)
 					overrideLUTMaterial(mat, armorInfo, pv.selectedCamo)
-					name := pv.objects[fileID][mesh].materials[group].Name()
-					shown := pv.objects[fileID][mesh].materials[group].Shown()
+					name := materials[group].Name()
+					shown := materials[group].Shown()
 
-					material := pv.ml.LoadMaterial(materialID, name, shown, mat, pv.objects[fileID][mesh].materials[group], fileID)
+					material := pv.ml.LoadMaterial(materialID, name, shown, mat, materials[group], fileID)
 					override := materialID
 					if pv.getOverride != nil {
 						override = pv.getOverride(materialID)
 					}
 					material.SetOverride(override)
-					pv.objects[fileID][mesh].materials[group] = material
+					materials[group] = material
 				} else {
 					mat, _ = loadMaterialInfo(pv.getResource, materialOverrideID)
-					pv.ml.ReloadTextures(pv.objects[fileID][mesh].materials[group], mat)
+					pv.ml.ReloadTextures(materials[group], mat)
 				}
 			}
+			object.primitive.materials = materials
+			unit.objects[mesh] = object
 		}
+
+		pv.units[fileID] = unit
 	}
 
 	pv.ml.UpdateAssetGradingLut()
@@ -570,14 +857,14 @@ func overrideLUTMaterial(mat *material.Material, armorInfo *datalib.UnitData, ca
 
 func (pv *UnitPreviewState) finalizeObjectMaterials() error {
 	pv.ml.Wait()
-	for objectHash := range pv.objects {
-		for mesh := range pv.objects[objectHash] {
-			for group := range pv.objects[objectHash][mesh].materials {
-				material := pv.objects[objectHash][mesh].materials[group]
+	for objectHash := range pv.units {
+		for mesh := range pv.units[objectHash].objects {
+			for group := range pv.units[objectHash].objects[mesh].primitive.materials {
+				material := pv.units[objectHash].objects[mesh].primitive.materials[group]
 				if err := pv.ml.FinalizeMaterialTextures(material); err != nil {
 					return err
 				}
-				pv.objects[objectHash][mesh].materials[group] = material
+				pv.units[objectHash].objects[mesh].primitive.materials[group] = material
 			}
 		}
 	}
@@ -625,25 +912,13 @@ func (pv *UnitPreviewState) removeRenderedObject(nodeId stingray.Hash) {
 			pv.removeRenderedObject(childId.Name)
 		}
 		// several rendered objects may map to the same unit resource, so check if its already been removed
-		if _, contains := pv.objects[childId]; !contains {
+		if unit, contains := pv.units[childId]; !contains {
 			return
+		} else {
+			unit.delete(pv.ml)
 		}
-		for name := range pv.objects[childId] {
-			pv.objects[childId][name].delete(pv.ml)
-			pv.boundingBoxes[childId][name].delete(pv.ml)
-		}
-		pv.skeletons[childId].delete(pv.ml)
-		delete(pv.objects, childId)
-		delete(pv.boundingBoxes, childId)
-		delete(pv.skeletons, childId)
-		delete(pv.objectsShown, childId)
-		delete(pv.objectsSelected, childId)
-		delete(pv.objectsShownDefault, childId)
-		delete(pv.aabb, childId)
-		delete(pv.aabbMat, childId)
-		delete(pv.meshPositions, childId)
-		delete(pv.meshNormals, childId)
-		delete(pv.skeletonPositions, childId)
+
+		delete(pv.units, childId)
 	}
 }
 
@@ -667,15 +942,15 @@ func (pv *UnitPreviewState) getMaxZoom(node unitPreviewNode, nodeId stingray.Fil
 			if child, contains := pv.nodes[childHash.Name]; contains && nodeId != childHash {
 				calcDistance(child, childHash, matrix.Mul4(child.matrix), useSkeleton)
 			}
-			if _, contains := pv.objects[childHash]; contains {
-				for name := range pv.objects[childHash] {
-					for _, p := range pv.getAABBVertices(childHash, name) {
+			if unit, contains := pv.units[childHash]; contains {
+				for _, object := range unit.objects {
+					for _, p := range object.boundingBox.vertices() {
 						maxDistSqrFromOrigin = max(maxDistSqrFromOrigin,
-							matrix.Mul4(pv.aabbMat[childHash][name]).Mul4x1(p.Vec4(1.0)).Vec3().LenSqr())
+							matrix.Mul4(object.boundingBox.matrix).Mul4x1(p.Vec4(1.0)).Vec3().LenSqr())
 					}
 				}
-				if skeletonVertices, contains := pv.skeletonPositions[childHash]; contains && useSkeleton {
-					for _, sk := range skeletonVertices {
+				if unit.skeleton.positions != nil && useSkeleton {
+					for _, sk := range unit.skeleton.positions {
 						maxDistSqrFromOrigin = max(maxDistSqrFromOrigin,
 							matrix.Mul4x1(sk.Vec4(1.0)).Vec3().LenSqr())
 					}
@@ -709,7 +984,7 @@ func (pv *UnitPreviewState) getNodeUnitFileID(nodeId stingray.Hash) (stingray.Fi
 		return stingray.FileID{}, false
 	}
 	hash := node.children[0]
-	_, contains = pv.objects[hash]
+	_, contains = pv.units[hash]
 	for !contains {
 		node, contains = pv.nodes[hash.Name]
 		if !contains {
@@ -720,7 +995,7 @@ func (pv *UnitPreviewState) getNodeUnitFileID(nodeId stingray.Hash) (stingray.Fi
 			return stingray.FileID{}, false
 		}
 		hash = node.children[0]
-		_, contains = pv.objects[hash]
+		_, contains = pv.units[hash]
 	}
 	return hash, contains
 }
@@ -767,7 +1042,7 @@ func (pv *UnitPreviewState) LoadLevel(fileID stingray.Hash, mainData []byte, ent
 			children: []stingray.FileID{unitID},
 			parent:   fileID,
 		}
-		if _, contains := pv.objects[unitID]; contains {
+		if _, contains := pv.units[unitID]; contains {
 			continue
 		}
 		unitMainData, exists, err := pv.getResource(unitID, stingray.DataMain)
@@ -789,7 +1064,7 @@ func (pv *UnitPreviewState) LoadLevel(fileID stingray.Hash, mainData []byte, ent
 
 	for _, speedtree := range levelInfo.Speedtrees {
 		speedtreeID := stingray.NewFileID(speedtree.Hash, SPEEDTREE)
-		if _, contains := pv.objects[speedtreeID]; !contains {
+		if _, contains := pv.units[speedtreeID]; !contains {
 			speedtreeMainData, exists, err := pv.getResource(speedtreeID, stingray.DataMain)
 			if err != nil {
 				return fmt.Errorf("loading %v.speedtree data in %v.level: %v", pv.lookupHash(speedtree.Hash), pv.lookupHash(fileID), err)
@@ -990,7 +1265,7 @@ func (pv *UnitPreviewState) loadPrefabInfo(fileID stingray.FileID, info *prefab.
 		var err error
 		unitID := stingray.NewFileID(unit.Hash, UNIT)
 		nodeID := stingray.NewFileID(unit.UUID, stingray.Hash{})
-		if _, contains := pv.objects[unitID]; contains {
+		if _, contains := pv.units[unitID]; contains {
 			contents = append(contents, nodeID)
 			pv.nodes[unit.UUID] = unitPreviewNode{
 				name:     pv.lookupHash(unit.Name),
@@ -1086,7 +1361,7 @@ func (pv *UnitPreviewState) LoadUnit(fileID stingray.Hash, mainData, gpuData []b
 		return err
 	}
 
-	pv.maxViewDistance = pv.getMaxZoom(pv.root, pv.rootHash, len(pv.aabb[unitID]) == 0)
+	pv.maxViewDistance = pv.getMaxZoom(pv.root, pv.rootHash, len(pv.units[unitID].objects) == 0)
 
 	return nil
 }
@@ -1141,6 +1416,12 @@ func (pv *UnitPreviewState) loadUnit(fileID stingray.FileID, mainData, gpuData [
 		return err
 	}
 
+	setModelPos := len(pv.units) == 0
+
+	if pv.units == nil {
+		pv.units = make(map[stingray.FileID]unitPreviewUnit)
+	}
+
 	if pv.enableAnimation {
 		if pv.boneMap == nil && info.BonesHash.Value != 0x0 {
 			pv.loadBones(info.BonesHash)
@@ -1150,26 +1431,15 @@ func (pv *UnitPreviewState) loadUnit(fileID stingray.FileID, mainData, gpuData [
 		if pv.stateMachine.StateMachine == nil && info.StateMachine.Value != 0x0 {
 			pv.loadStateMachine(info.StateMachine)
 		}
-		if pv.objectsStateMachines == nil {
-			pv.objectsStateMachines = make(map[stingray.FileID]stingray.FileID)
+		stateMachineID := stingray.NewFileID(info.StateMachine, STATEMACHINE)
+		var unit unitPreviewUnit
+		var contains bool
+		if unit, contains = pv.units[fileID]; !contains {
+			unit = unitPreviewUnit{}
 		}
-		pv.objectsStateMachines[fileID] = stingray.NewFileID(info.StateMachine, STATEMACHINE)
-	}
 
-	setModelPos := len(pv.objects) == 0
-
-	if pv.objects == nil {
-		pv.objects = make(map[stingray.FileID]map[string]unitPreviewPrimitive)
-		pv.objectOverrides = make(map[stingray.FileID]stingray.FileID)
-		pv.boundingBoxes = make(map[stingray.FileID]map[string]unitPreviewPrimitive)
-		pv.objectsShown = make(map[stingray.FileID]map[string]bool)
-		pv.objectsSelected = make(map[stingray.FileID]map[string]bool)
-		pv.objectsShownDefault = make(map[stingray.FileID]map[string]bool)
-		pv.aabb = make(map[stingray.FileID]map[string][2]mgl32.Vec3)
-		pv.aabbMat = make(map[stingray.FileID]map[string]mgl32.Mat4, 0)
-		pv.meshPositions = make(map[stingray.FileID]map[string][][3]float32)
-		pv.meshNormals = make(map[stingray.FileID]map[string][][3]float32)
-		pv.skeletonPositions = make(map[stingray.FileID][]mgl32.Vec3)
+		unit.stateMachine = stateMachineID
+		pv.units[fileID] = unit
 	}
 
 	var meshes map[string]unit.Mesh
@@ -1249,48 +1519,24 @@ func (pv *UnitPreviewState) loadUnit(fileID stingray.FileID, mainData, gpuData [
 		}
 	}
 
+	var unit unitPreviewUnit
 	var contains bool
-	if _, contains = pv.objects[fileID]; contains {
-		for name := range pv.objects[fileID] {
-			pv.objects[fileID][name].delete(pv.ml)
-			pv.boundingBoxes[fileID][name].delete(pv.ml)
-		}
-		pv.skeletons[fileID].delete(pv.ml)
+	if unit, contains = pv.units[fileID]; contains {
+		unit.delete(pv.ml)
 	}
 
 	if !contains {
-		pv.objectsShownDefault[fileID] = defaultShown
-		pv.objectsShown[fileID] = maps.Clone(defaultShown)
-		pv.objectsSelected[fileID] = maps.Clone(defaultShown)
-		pv.objectOverrides[fileID] = fileID
+		unit.init(defaultShown)
+		unit.override = fileID
 	} else {
-		// If a user has hidden a mesh, don't unhide it when we update the asset overrides
-		// but also make sure the correct mesh names are being used
-		for name := range pv.objectsShown[fileID] {
-			if _, contains := defaultShown[name]; !contains {
-				delete(pv.objectsShownDefault[fileID], name)
-				delete(pv.objectsShown[fileID], name)
-				delete(pv.objectsSelected[fileID], name)
-				continue
-			}
-		}
-		for name := range defaultShown {
-			if _, contains := pv.objectsShown[fileID][name]; !contains {
-				pv.objectsShownDefault[fileID][name] = defaultShown[name]
-				pv.objectsShown[fileID][name] = defaultShown[name]
-				pv.objectsSelected[fileID][name] = defaultShown[name]
-			}
-		}
+		unit.reinit(defaultShown, pv.ml)
 	}
-	pv.objects[fileID] = make(map[string]unitPreviewPrimitive)
-	pv.meshPositions[fileID] = make(map[string][][3]float32)
-	pv.meshNormals[fileID] = make(map[string][][3]float32)
-	pv.aabb[fileID] = make(map[string][2]mgl32.Vec3)
-	pv.aabbMat[fileID] = make(map[string]mgl32.Mat4, 0)
-	pv.boundingBoxes[fileID] = make(map[string]unitPreviewPrimitive)
 	for name, mesh := range meshes {
-		pv.aabb[fileID][name] = [2]mgl32.Vec3{mesh.Info.Header.AABB.Min, mesh.Info.Header.AABB.Max}
-		pv.aabbMat[fileID][name] = info.Bones[mesh.Info.Header.AABBTransformIndex].Matrix
+		idx := unit.namesToObjects[name]
+		unit.objects[idx].boundingBox = unitPreviewBoundingBox{
+			extents: [2]mgl32.Vec3{mesh.Info.Header.AABB.Min, mesh.Info.Header.AABB.Max},
+			matrix:  info.Bones[mesh.Info.Header.AABBTransformIndex].Matrix,
+		}
 
 		if len(mesh.Positions) == 0 {
 			// gui logger warning probably
@@ -1308,35 +1554,35 @@ func (pv *UnitPreviewState) loadUnit(fileID stingray.FileID, mainData, gpuData [
 			continue
 		}
 
-		object := unitPreviewPrimitive{}
-		object.matrix = info.Bones[mesh.Info.Header.TransformIdx].Matrix
-		object.name = fileID.Name
+		primitive := unitPreviewPrimitive{}
+		primitive.matrix = info.Bones[mesh.Info.Header.TransformIdx].Matrix
+		primitive.name = fileID.Name
 		wireframe := preview_mats.NewWireframeMaterial()
 		err = wireframe.Generate()
 		if err != nil {
 			return err
 		}
-		object.wireframe = wireframe
+		primitive.wireframe = wireframe
 
 		normalVis := preview_mats.NewNormalVisMaterial()
 		err = normalVis.Generate()
 		if err != nil {
 			return err
 		}
-		object.normalVis = normalVis
+		primitive.normalVis = normalVis
 
 		// Create index buffers
 		{
-			object.generate(0)
-			object.ibos = make([]uint32, len(mesh.Indices))
-			gl.GenBuffers(int32(len(object.ibos)), &object.ibos[0])
+			primitive.generate(0)
+			primitive.ibos = make([]uint32, len(mesh.Indices))
+			gl.GenBuffers(int32(len(primitive.ibos)), &primitive.ibos[0])
 
-			for idx := range object.materials {
+			for idx := range primitive.materials {
 				// release textures and delete shaders from old materials
-				pv.ml.DeleteMaterial(object.materials[idx])
+				pv.ml.DeleteMaterial(primitive.materials[idx])
 			}
-			armorInfo := pv.getArmorInfo(object.name)
-			object.materials = make([]preview_mats.Material, 0, len(mesh.Indices))
+			armorInfo := pv.getArmorInfo(primitive.name)
+			primitive.materials = make([]preview_mats.Material, 0, len(mesh.Indices))
 			for group := range mesh.Info.Groups {
 				idx := mesh.Info.Groups[group].MaterialIdx
 				matID := mesh.Info.Materials[idx]
@@ -1362,7 +1608,7 @@ func (pv *UnitPreviewState) loadUnit(fileID stingray.FileID, mainData, gpuData [
 					override = pv.getOverride(materialID)
 				}
 				material.SetOverride(override)
-				object.materials = append(object.materials, material)
+				primitive.materials = append(primitive.materials, material)
 			}
 		}
 
@@ -1370,11 +1616,11 @@ func (pv *UnitPreviewState) loadUnit(fileID stingray.FileID, mainData, gpuData [
 			return errors.New("expected positions and UVs to have the same length")
 		}
 
-		object.numVertices = int32(len(mesh.Positions))
+		primitive.numVertices = int32(len(mesh.Positions))
 
-		// Upload object data
+		// Upload primitive data
 		{
-			gl.BindVertexArray(object.vao)
+			gl.BindVertexArray(primitive.vao)
 
 			positionsSize := len(mesh.Positions) * 3 * 4
 			normalsSize := len(mesh.Normals) * 3 * 4
@@ -1387,7 +1633,7 @@ func (pv *UnitPreviewState) loadUnit(fileID stingray.FileID, mainData, gpuData [
 			}
 			boneWeightsSize := len(mesh.BoneWeights) * 4 * 4
 
-			gl.BindBuffer(gl.ARRAY_BUFFER, object.vbo)
+			gl.BindBuffer(gl.ARRAY_BUFFER, primitive.vbo)
 			gl.BufferData(gl.ARRAY_BUFFER, positionsSize+normalsSize+uvsSize*min(len(mesh.UVCoords), 3)+tangentsSize+bitangentsSize+boneIndicesSize+boneWeightsSize, nil, gl.STATIC_DRAW)
 			offset := 0
 			//
@@ -1433,108 +1679,33 @@ func (pv *UnitPreviewState) loadUnit(fileID stingray.FileID, mainData, gpuData [
 				offset += boneWeightsSize
 			}
 
-			// Setup instance model/normal matrix attributes
-			gl.BindBuffer(gl.ARRAY_BUFFER, object.imbo)
-			gl.EnableVertexAttribArray(7)
-			gl.VertexAttribPointerWithOffset(7, 4, gl.FLOAT, false, 7*16, uintptr(0*16))
-			gl.VertexAttribDivisor(7, 1)
-
-			gl.EnableVertexAttribArray(8)
-			gl.VertexAttribPointerWithOffset(8, 4, gl.FLOAT, false, 7*16, uintptr(1*16))
-			gl.VertexAttribDivisor(8, 1)
-
-			gl.EnableVertexAttribArray(9)
-			gl.VertexAttribPointerWithOffset(9, 4, gl.FLOAT, false, 7*16, uintptr(2*16))
-			gl.VertexAttribDivisor(9, 1)
-
-			gl.EnableVertexAttribArray(10)
-			gl.VertexAttribPointerWithOffset(10, 4, gl.FLOAT, false, 7*16, uintptr(3*16))
-			gl.VertexAttribDivisor(10, 1)
-
-			gl.EnableVertexAttribArray(11)
-			gl.VertexAttribPointerWithOffset(11, 3, gl.FLOAT, false, 7*16, uintptr(4*16))
-			gl.VertexAttribDivisor(11, 1)
-
-			gl.EnableVertexAttribArray(12)
-			gl.VertexAttribPointerWithOffset(12, 3, gl.FLOAT, false, 7*16, uintptr(5*16))
-			gl.VertexAttribDivisor(12, 1)
-
-			gl.EnableVertexAttribArray(13)
-			gl.VertexAttribPointerWithOffset(13, 3, gl.FLOAT, false, 7*16, uintptr(6*16))
-			gl.VertexAttribDivisor(13, 1)
-
-			object.numIndices = make([]int32, len(mesh.Indices))
-			object.indexType = make([]uint32, len(mesh.Indices))
-			for group, indices := range mesh.Indices {
-				gl.BindBuffer(gl.ELEMENT_ARRAY_BUFFER, object.ibos[group])
-				gl.BufferData(gl.ELEMENT_ARRAY_BUFFER, len(indices)*4, gl.Ptr(indices), gl.STATIC_DRAW)
-				object.numIndices[group] = int32(len(indices))
-				object.indexType[group] = gl.UNSIGNED_INT
-			}
-
-			gl.BindBuffer(gl.ELEMENT_ARRAY_BUFFER, 0)
-			gl.BindBuffer(gl.ARRAY_BUFFER, 0)
+			primitive.setupInstanceMatrices()
+			primitive.loadIndices(mesh.Indices)
 		}
-		pv.meshPositions[fileID][name] = mesh.Positions
-		pv.meshNormals[fileID][name] = mesh.Normals
+		unit.objects[idx].positions = mesh.Positions
+		unit.objects[idx].normals = mesh.Normals
 
-		pv.objects[fileID][name] = object
+		unit.objects[idx].primitive = primitive
 
 		// Upload bounding box data
 		{
-			boundingBox := unitPreviewPrimitive{}
-			boundingBox.generate(1)
-			gl.BindVertexArray(boundingBox.vao)
+			unit.objects[idx].boundingBox.primitive.generate(1)
+			gl.BindVertexArray(unit.objects[idx].boundingBox.primitive.vao)
 
-			verts := pv.getAABBVertices(fileID, name)
-			gl.BindBuffer(gl.ARRAY_BUFFER, boundingBox.vbo)
+			verts := unit.objects[idx].boundingBox.vertices()
+			gl.BindBuffer(gl.ARRAY_BUFFER, unit.objects[idx].boundingBox.primitive.vbo)
 			gl.BufferData(gl.ARRAY_BUFFER, len(verts)*3*4, gl.Ptr(verts[:]), gl.STATIC_DRAW)
 
-			boundingBox.numIndices[0] = int32(len(aabbIndices))
-			boundingBox.numVertices = int32(len(verts))
-			gl.BindBuffer(gl.ELEMENT_ARRAY_BUFFER, boundingBox.ibos[0])
-			gl.BufferData(gl.ELEMENT_ARRAY_BUFFER, int(boundingBox.numIndices[0]*4), gl.Ptr(aabbIndices[:]), gl.STATIC_DRAW)
+			unit.objects[idx].boundingBox.primitive.loadIndices([][]uint32{aabbIndices[:]})
 
 			gl.VertexAttribPointer(0, 3, gl.FLOAT, false, 3*4, nil)
 			gl.EnableVertexAttribArray(0)
 
-			// Setup instance model/normal matrix attributes
-			gl.BindBuffer(gl.ARRAY_BUFFER, boundingBox.imbo)
-			gl.EnableVertexAttribArray(7)
-			gl.VertexAttribPointerWithOffset(7, 4, gl.FLOAT, false, 7*16, uintptr(0*16))
-			gl.VertexAttribDivisor(7, 1)
-
-			gl.EnableVertexAttribArray(8)
-			gl.VertexAttribPointerWithOffset(8, 4, gl.FLOAT, false, 7*16, uintptr(1*16))
-			gl.VertexAttribDivisor(8, 1)
-
-			gl.EnableVertexAttribArray(9)
-			gl.VertexAttribPointerWithOffset(9, 4, gl.FLOAT, false, 7*16, uintptr(2*16))
-			gl.VertexAttribDivisor(9, 1)
-
-			gl.EnableVertexAttribArray(10)
-			gl.VertexAttribPointerWithOffset(10, 4, gl.FLOAT, false, 7*16, uintptr(3*16))
-			gl.VertexAttribDivisor(10, 1)
-
-			gl.EnableVertexAttribArray(11)
-			gl.VertexAttribPointerWithOffset(11, 3, gl.FLOAT, false, 7*16, uintptr(4*16))
-			gl.VertexAttribDivisor(11, 1)
-
-			gl.EnableVertexAttribArray(12)
-			gl.VertexAttribPointerWithOffset(12, 3, gl.FLOAT, false, 7*16, uintptr(5*16))
-			gl.VertexAttribDivisor(12, 1)
-
-			gl.EnableVertexAttribArray(13)
-			gl.VertexAttribPointerWithOffset(13, 3, gl.FLOAT, false, 7*16, uintptr(6*16))
-			gl.VertexAttribDivisor(13, 1)
-
-			gl.BindBuffer(gl.ARRAY_BUFFER, 0)
-
-			pv.boundingBoxes[fileID][name] = boundingBox
+			unit.objects[idx].boundingBox.primitive.setupInstanceMatrices()
 		}
 	}
 
-	pv.loadSkeleton(info, fileID)
+	unit.skeleton.load(info, pv.boneMap)
 
 	if pv.autoZoomEnabled {
 		pv.doAutoZoomNextFrame = true
@@ -1555,12 +1726,12 @@ func (pv *UnitPreviewState) loadUnit(fileID stingray.FileID, mainData, gpuData [
 		visibilityMask, ok = visibilityMasks[entityHash]
 	}
 	if ok {
-		for name := range pv.objects[fileID] {
-			object := pv.objects[fileID][name]
-			object.hasVisibilityMasks = 1
-			pv.objects[fileID][name] = object
-			for _, material := range pv.objects[fileID][name].materials {
-				material.SetUniform("hasVisibilityMasks", 1, &object.hasVisibilityMasks)
+		for name := range unit.objects {
+			object := unit.objects[name]
+			object.primitive.hasVisibilityMasks = 1
+			unit.objects[name] = object
+			for _, material := range object.primitive.materials {
+				material.SetUniform("hasVisibilityMasks", 1, &object.primitive.hasVisibilityMasks)
 			}
 		}
 		for _, info := range visibilityMask.MaskInfos {
@@ -1581,117 +1752,17 @@ func (pv *UnitPreviewState) loadUnit(fileID stingray.FileID, mainData, gpuData [
 	pv.udimsSelected = pv.udimsShownDefault
 
 	if setModelPos {
-		for name := range pv.objects[fileID] {
-			if shown, contains := pv.objectsShown[fileID][name]; contains && !shown {
+		for name := range unit.objects {
+			if !unit.objects[name].shown {
 				continue
 			}
-			pv.modelPos = pv.objects[fileID][name].matrix.Inv().Mul4x1(mgl32.Vec4{0, 0, 0, 1})
+			pv.modelPos = unit.objects[name].primitive.matrix.Inv().Mul4x1(mgl32.Vec4{0, 0, 0, 1})
 			break
 		}
 	}
 
+	pv.units[fileID] = unit
 	return nil
-}
-
-func (pv *UnitPreviewState) loadSkeleton(info *unit.Info, fileID stingray.FileID) {
-	skeletonVertices := make([]mgl32.Vec3, 0)
-	skeletonBoneWeights := make([]mgl32.Vec4, 0)
-	skeletonBoneIndices := make([][4]uint8, 0)
-	skeletonIndices := make([]uint32, 0)
-	root := info.Bones[0]
-	var recurseSkeleton func(unit.Bone) uint32
-	recurseSkeleton = func(curr unit.Bone) uint32 {
-		currentVertex := uint32(len(skeletonVertices))
-		skeletonVertices = append(skeletonVertices, curr.Matrix.Mul4x1(mgl32.Vec4{0.0, 0.0, 0.0, 1.0}).Vec3())
-		if boneIdx, contains := pv.boneMap[curr.NameHash]; contains {
-			skeletonBoneWeights = append(skeletonBoneWeights, mgl32.Vec4{1.0, 0.0, 0.0, 0.0})
-			skeletonBoneIndices = append(skeletonBoneIndices, [4]uint8{boneIdx})
-		} else {
-			skeletonBoneWeights = append(skeletonBoneWeights, mgl32.Vec4{1.0, 0.0, 0.0, 0.0})
-			skeletonBoneIndices = append(skeletonBoneIndices, [4]uint8{0})
-		}
-		for _, idx := range curr.Children {
-			childVertexIdx := recurseSkeleton(info.Bones[idx])
-			skeletonIndices = append(skeletonIndices, currentVertex, childVertexIdx)
-		}
-		return currentVertex
-	}
-	recurseSkeleton(root)
-
-	if len(skeletonIndices) > 0 {
-		if pv.skeletons == nil {
-			pv.skeletons = make(map[stingray.FileID]unitPreviewPrimitive)
-		}
-		skeletonDataLength := len(skeletonVertices)*3*4 + len(skeletonBoneIndices)*4 + len(skeletonBoneWeights)*4*4
-		offset := 0
-
-		skeleton := unitPreviewPrimitive{}
-		skeleton.generate(1)
-		gl.BindVertexArray(skeleton.vao)
-		gl.BindBuffer(gl.ARRAY_BUFFER, skeleton.vbo)
-		gl.BufferData(gl.ARRAY_BUFFER, skeletonDataLength, nil, gl.STATIC_DRAW)
-
-		gl.BindBuffer(gl.ELEMENT_ARRAY_BUFFER, skeleton.ibos[0])
-		gl.BufferData(gl.ELEMENT_ARRAY_BUFFER, len(skeletonIndices)*4, gl.Ptr(skeletonIndices), gl.STATIC_DRAW)
-
-		gl.BufferSubData(gl.ARRAY_BUFFER, offset, len(skeletonVertices)*3*4, gl.Ptr(skeletonVertices))
-		gl.VertexAttribPointerWithOffset(0, 3, gl.FLOAT, false, 3*4, uintptr(offset))
-		gl.EnableVertexAttribArray(0)
-		offset += len(skeletonVertices) * 3 * 4
-
-		if len(skeletonBoneIndices) > 0 {
-			gl.BufferSubData(gl.ARRAY_BUFFER, offset, len(skeletonBoneIndices)*4, gl.Ptr(skeletonBoneIndices))
-			gl.VertexAttribIPointerWithOffset(14, 4, gl.UNSIGNED_BYTE, 4, uintptr(offset))
-			gl.EnableVertexAttribArray(14)
-			offset += len(skeletonBoneIndices) * 4
-
-			gl.BufferSubData(gl.ARRAY_BUFFER, offset, len(skeletonBoneWeights)*4*4, gl.Ptr(skeletonBoneWeights))
-			gl.VertexAttribPointerWithOffset(15, 4, gl.FLOAT, false, 4*4, uintptr(offset))
-			gl.EnableVertexAttribArray(15)
-			offset += len(skeletonBoneWeights) * 4 * 4
-		}
-
-		// Setup instance model/normal matrix attributes
-		gl.BindBuffer(gl.ARRAY_BUFFER, skeleton.imbo)
-		gl.EnableVertexAttribArray(7)
-		gl.VertexAttribPointerWithOffset(7, 4, gl.FLOAT, false, 7*16, uintptr(0*16))
-		gl.VertexAttribDivisor(7, 1)
-
-		gl.EnableVertexAttribArray(8)
-		gl.VertexAttribPointerWithOffset(8, 4, gl.FLOAT, false, 7*16, uintptr(1*16))
-		gl.VertexAttribDivisor(8, 1)
-
-		gl.EnableVertexAttribArray(9)
-		gl.VertexAttribPointerWithOffset(9, 4, gl.FLOAT, false, 7*16, uintptr(2*16))
-		gl.VertexAttribDivisor(9, 1)
-
-		gl.EnableVertexAttribArray(10)
-		gl.VertexAttribPointerWithOffset(10, 4, gl.FLOAT, false, 7*16, uintptr(3*16))
-		gl.VertexAttribDivisor(10, 1)
-
-		gl.EnableVertexAttribArray(11)
-		gl.VertexAttribPointerWithOffset(11, 3, gl.FLOAT, false, 7*16, uintptr(4*16))
-		gl.VertexAttribDivisor(11, 1)
-
-		gl.EnableVertexAttribArray(12)
-		gl.VertexAttribPointerWithOffset(12, 3, gl.FLOAT, false, 7*16, uintptr(5*16))
-		gl.VertexAttribDivisor(12, 1)
-
-		gl.EnableVertexAttribArray(13)
-		gl.VertexAttribPointerWithOffset(13, 3, gl.FLOAT, false, 7*16, uintptr(6*16))
-		gl.VertexAttribDivisor(13, 1)
-		skeleton.numVertices = int32(len(skeletonVertices))
-		skeleton.numIndices[0] = int32(len(skeletonIndices))
-		if _, contains := pv.skeletons[fileID]; contains {
-			pv.skeletons[fileID].delete(pv.ml)
-		}
-		pv.skeletonPositions[fileID] = skeletonVertices
-		pv.skeletons[fileID] = skeleton
-	}
-
-	gl.BindBuffer(gl.ARRAY_BUFFER, 0)
-	gl.BindBuffer(gl.ELEMENT_ARRAY_BUFFER, 0)
-	gl.BindVertexArray(0)
 }
 
 func (pv *UnitPreviewState) LoadSpeedtree(fileID stingray.Hash, mainData, gpuData []byte, thinhashes map[stingray.ThinHash]string, entityInfo *entity.Entity) error {
@@ -1725,7 +1796,7 @@ func (pv *UnitPreviewState) LoadSpeedtree(fileID stingray.Hash, mainData, gpuDat
 		return err
 	}
 
-	pv.maxViewDistance = pv.getMaxZoom(pv.root, pv.rootHash, len(pv.aabb[speedtreeID]) == 0)
+	pv.maxViewDistance = pv.getMaxZoom(pv.root, pv.rootHash, len(pv.units[speedtreeID].objects) == 0)
 
 	return nil
 }
@@ -1736,21 +1807,10 @@ func (pv *UnitPreviewState) loadSpeedtree(speedtreeID stingray.FileID, mainData,
 		return err
 	}
 
-	setModelPos := len(pv.objects) == 0
+	setModelPos := len(pv.units) == 0
 
-	if pv.objects == nil {
-		pv.objects = make(map[stingray.FileID]map[string]unitPreviewPrimitive)
-		pv.objectOverrides = make(map[stingray.FileID]stingray.FileID)
-		pv.boundingBoxes = make(map[stingray.FileID]map[string]unitPreviewPrimitive)
-		pv.objectsShown = make(map[stingray.FileID]map[string]bool)
-		pv.objectsSelected = make(map[stingray.FileID]map[string]bool)
-		pv.objectsShownDefault = make(map[stingray.FileID]map[string]bool)
-		pv.aabb = make(map[stingray.FileID]map[string][2]mgl32.Vec3)
-		pv.aabbMat = make(map[stingray.FileID]map[string]mgl32.Mat4, 0)
-		pv.meshPositions = make(map[stingray.FileID]map[string][][3]float32)
-		pv.meshNormals = make(map[stingray.FileID]map[string][][3]float32)
-		pv.skeletonPositions = make(map[stingray.FileID][]mgl32.Vec3)
-		pv.skeletons = make(map[stingray.FileID]unitPreviewPrimitive)
+	if pv.units == nil {
+		pv.units = make(map[stingray.FileID]unitPreviewUnit)
 		pv.fibonacciNormalLut = make([][4]float32, 0)
 	}
 
@@ -1773,63 +1833,35 @@ func (pv *UnitPreviewState) loadSpeedtree(speedtreeID stingray.FileID, mainData,
 	name := "lod0"
 	defaultShown := map[string]bool{name: true}
 
+	var unit unitPreviewUnit
 	var contains bool
-	if _, contains = pv.objects[speedtreeID]; contains {
-		for name := range pv.objects[speedtreeID] {
-			pv.objects[speedtreeID][name].delete(pv.ml)
-			pv.boundingBoxes[speedtreeID][name].delete(pv.ml)
-		}
+	if unit, contains = pv.units[speedtreeID]; contains {
+		unit.delete(pv.ml)
 	}
 
 	if !contains {
-		pv.objectsShownDefault[speedtreeID] = defaultShown
-		pv.objectsShown[speedtreeID] = maps.Clone(defaultShown)
-		pv.objectsSelected[speedtreeID] = maps.Clone(defaultShown)
-		pv.objectOverrides[speedtreeID] = speedtreeID
+		unit.init(defaultShown)
+		unit.override = speedtreeID
 	} else {
-		// If a user has hidden a mesh, don't unhide it when we update the asset overrides
-		// but also make sure the correct mesh names are being used
-		for name := range pv.objectsShown[speedtreeID] {
-			if _, contains := defaultShown[name]; !contains {
-				delete(pv.objectsShownDefault[speedtreeID], name)
-				delete(pv.objectsShown[speedtreeID], name)
-				delete(pv.objectsSelected[speedtreeID], name)
-				continue
-			}
-		}
-		for name := range defaultShown {
-			if _, contains := pv.objectsShown[speedtreeID][name]; !contains {
-				pv.objectsShownDefault[speedtreeID][name] = defaultShown[name]
-				pv.objectsShown[speedtreeID][name] = defaultShown[name]
-				pv.objectsSelected[speedtreeID][name] = defaultShown[name]
-			}
-		}
+		unit.reinit(defaultShown, pv.ml)
 	}
 
-	pv.aabb[speedtreeID] = make(map[string][2]mgl32.Vec3)
-	pv.aabbMat[speedtreeID] = make(map[string]mgl32.Mat4)
-	pv.aabb[speedtreeID][name] = [2]mgl32.Vec3{
+	idx := unit.namesToObjects[name]
+	unit.objects[idx].boundingBox.extents = [2]mgl32.Vec3{
 		info.Extents[0],
 		info.Extents[1],
 	}
-	pv.aabbMat[speedtreeID][name] = mgl32.Ident4()
-	pv.objectsShown[speedtreeID] = maps.Clone(pv.objectsShownDefault[speedtreeID])
-	pv.objectsSelected[speedtreeID] = maps.Clone(pv.objectsShownDefault[speedtreeID])
-	pv.objects[speedtreeID] = make(map[string]unitPreviewPrimitive)
-	pv.boundingBoxes[speedtreeID] = make(map[string]unitPreviewPrimitive)
-	pv.meshPositions[speedtreeID] = make(map[string][][3]float32)
-	pv.meshNormals[speedtreeID] = make(map[string][][3]float32)
+	unit.objects[idx].boundingBox.matrix = mgl32.Ident4()
 	lod0 := info.IndexDefinitions[0]
 
-	object := unitPreviewPrimitive{}
-	object.name = speedtreeID.Name
-	object.matrix = mgl32.Ident4()
+	unit.objects[idx].primitive.name = speedtreeID.Name
+	unit.objects[idx].primitive.matrix = mgl32.Ident4()
 	wireframe := preview_mats.NewSpeedtreeWireframeMaterial()
 	err = wireframe.Generate()
 	if err != nil {
 		return err
 	}
-	object.wireframe = wireframe
+	unit.objects[idx].primitive.wireframe = wireframe
 
 	normalVis := preview_mats.NewSpeedtreeNormalVisMaterial()
 	err = normalVis.Generate()
@@ -1837,20 +1869,20 @@ func (pv *UnitPreviewState) loadSpeedtree(speedtreeID stingray.FileID, mainData,
 		return err
 	}
 	pv.ml.UpdateSpeedtreeNormalVisMaterial(normalVis)
-	object.normalVis = normalVis
+	unit.objects[idx].primitive.normalVis = normalVis
 
 	// Create index buffers
 	{
-		object.generate(0)
-		object.ibos = make([]uint32, lod0.MeshCount)
-		gl.GenBuffers(int32(len(object.ibos)), &object.ibos[0])
+		unit.objects[idx].primitive.generate(0)
+		unit.objects[idx].primitive.ibos = make([]uint32, lod0.MeshCount)
+		gl.GenBuffers(int32(len(unit.objects[idx].primitive.ibos)), &unit.objects[idx].primitive.ibos[0])
 
-		for idx := range object.materials {
+		for idx := range unit.objects[idx].primitive.materials {
 			// release textures and delete shaders from old materials
-			pv.ml.DeleteMaterial(object.materials[idx])
+			pv.ml.DeleteMaterial(unit.objects[idx].primitive.materials[idx])
 		}
 
-		object.materials = make([]preview_mats.Material, 0, lod0.MeshCount)
+		unit.objects[idx].primitive.materials = make([]preview_mats.Material, 0, lod0.MeshCount)
 		for group := range lod0.MeshCount {
 			var treeMaterial speedtree.MaterialDefinition
 			for _, matDef := range info.StingrayMaterials {
@@ -1877,17 +1909,17 @@ func (pv *UnitPreviewState) loadSpeedtree(speedtreeID stingray.FileID, mainData,
 			}
 			material := pv.ml.LoadMaterial(materialID, name, true, mat, nil, speedtreeID)
 			material.SetOverride(override)
-			object.materials = append(object.materials, material)
+			unit.objects[idx].primitive.materials = append(unit.objects[idx].primitive.materials, material)
 		}
 	}
 
 	// Upload object data
 	{
-		gl.BindVertexArray(object.vao)
+		gl.BindVertexArray(unit.objects[idx].primitive.vao)
 
 		vertexDef := info.VertexDefinitions[lod0.VertexDef]
 
-		gl.BindBuffer(gl.ARRAY_BUFFER, object.vbo)
+		gl.BindBuffer(gl.ARRAY_BUFFER, unit.objects[idx].primitive.vbo)
 		gl.BufferData(gl.ARRAY_BUFFER, int(vertexDef.Count*vertexDef.Stride), gl.Ptr(&gpuData[vertexDef.Offset]), gl.STATIC_DRAW)
 
 		offset := uintptr(0)
@@ -1928,36 +1960,31 @@ func (pv *UnitPreviewState) loadSpeedtree(speedtreeID stingray.FileID, mainData,
 			}
 
 			if strings.HasPrefix(attr.Description, "position") {
-				pv.meshPositions[speedtreeID] = make(map[string][][3]float32)
-				positions := make([][3]float32, 0)
+				unit.objects[idx].positions = make([]mgl32.Vec3, 0)
 				for i := range vertexDef.Count {
 					switch attr.Type {
 					case "half":
 						var pos []float16.Float16 = make([]float16.Float16, 3)
 						binary.Decode(gpuData[offset+uintptr(i*vertexDef.Stride):], binary.LittleEndian, pos)
-						positions = append(positions, mgl32.Vec3{pos[0].Float32(), pos[1].Float32(), pos[2].Float32()})
+						unit.objects[idx].positions = append(unit.objects[idx].positions, mgl32.Vec3{pos[0].Float32(), pos[1].Float32(), pos[2].Float32()})
 					case "float":
 						var pos []float32 = make([]float32, 3)
 						binary.Decode(gpuData[offset+uintptr(i*vertexDef.Stride):], binary.LittleEndian, pos)
-						positions = append(positions, mgl32.Vec3{pos[0], pos[1], pos[2]})
+						unit.objects[idx].positions = append(unit.objects[idx].positions, mgl32.Vec3{pos[0], pos[1], pos[2]})
 					}
 				}
-				pv.meshPositions[speedtreeID][name] = positions
-
 			}
 			if strings.HasPrefix(attr.Description, "normal") {
-				pv.meshNormals[speedtreeID] = make(map[string][][3]float32)
-				normals := make([][3]float32, 0)
+				unit.objects[idx].normals = make([]mgl32.Vec3, 0)
 				for i := range vertexDef.Count {
 					switch attr.Type {
 					case "ubyte":
 						packedCoords := gpuData[offset+uintptr(i*vertexDef.Stride)]
 						x := packedCoords & 0xf
 						y := packedCoords >> 4
-						normals = append(normals, [3]float32(pv.fibonacciNormalLut[x+y*16][:3]))
+						unit.objects[idx].normals = append(unit.objects[idx].normals, [3]float32(pv.fibonacciNormalLut[x+y*16][:3]))
 					}
 				}
-				pv.meshNormals[speedtreeID][name] = normals
 			}
 			//fmt.Println(pv.meshPositions[speedtreeID][name])
 
@@ -1978,50 +2005,22 @@ func (pv *UnitPreviewState) loadSpeedtree(speedtreeID stingray.FileID, mainData,
 			gl.EnableVertexAttribArray(uint32(idx))
 			offset += uintptr(size * uint32(attr.Count))
 		}
-		object.numVertices = int32(vertexDef.Count)
+		unit.objects[idx].primitive.numVertices = int32(vertexDef.Count)
 
-		// Setup instance model/normal matrix attributes
-		gl.BindBuffer(gl.ARRAY_BUFFER, object.imbo)
-		gl.EnableVertexAttribArray(7)
-		gl.VertexAttribPointerWithOffset(7, 4, gl.FLOAT, false, 7*16, uintptr(0*16))
-		gl.VertexAttribDivisor(7, 1)
+		unit.objects[idx].primitive.setupInstanceMatrices()
 
-		gl.EnableVertexAttribArray(8)
-		gl.VertexAttribPointerWithOffset(8, 4, gl.FLOAT, false, 7*16, uintptr(1*16))
-		gl.VertexAttribDivisor(8, 1)
-
-		gl.EnableVertexAttribArray(9)
-		gl.VertexAttribPointerWithOffset(9, 4, gl.FLOAT, false, 7*16, uintptr(2*16))
-		gl.VertexAttribDivisor(9, 1)
-
-		gl.EnableVertexAttribArray(10)
-		gl.VertexAttribPointerWithOffset(10, 4, gl.FLOAT, false, 7*16, uintptr(3*16))
-		gl.VertexAttribDivisor(10, 1)
-
-		gl.EnableVertexAttribArray(11)
-		gl.VertexAttribPointerWithOffset(11, 3, gl.FLOAT, false, 7*16, uintptr(4*16))
-		gl.VertexAttribDivisor(11, 1)
-
-		gl.EnableVertexAttribArray(12)
-		gl.VertexAttribPointerWithOffset(12, 3, gl.FLOAT, false, 7*16, uintptr(5*16))
-		gl.VertexAttribDivisor(12, 1)
-
-		gl.EnableVertexAttribArray(13)
-		gl.VertexAttribPointerWithOffset(13, 3, gl.FLOAT, false, 7*16, uintptr(6*16))
-		gl.VertexAttribDivisor(13, 1)
-
-		object.numIndices = make([]int32, lod0.MeshCount)
-		object.indexType = make([]uint32, lod0.MeshCount)
+		unit.objects[idx].primitive.numIndices = make([]int32, lod0.MeshCount)
+		unit.objects[idx].primitive.indexType = make([]uint32, lod0.MeshCount)
 		for group, meshDef := range info.MeshDefinitions[lod0.MeshOffset : lod0.MeshOffset+lod0.MeshCount] {
-			gl.BindBuffer(gl.ELEMENT_ARRAY_BUFFER, object.ibos[group])
+			gl.BindBuffer(gl.ELEMENT_ARRAY_BUFFER, unit.objects[idx].primitive.ibos[group])
 			gl.BufferData(gl.ELEMENT_ARRAY_BUFFER, int(meshDef.IndexCount*lod0.Stride), gl.Ptr(&gpuData[lod0.Offset+meshDef.IndexOffset*lod0.Stride]), gl.STATIC_DRAW)
-			object.numIndices[group] = int32(meshDef.IndexCount)
+			unit.objects[idx].primitive.numIndices[group] = int32(meshDef.IndexCount)
 
 			switch lod0.Stride {
 			case 2:
-				object.indexType[group] = gl.UNSIGNED_SHORT
+				unit.objects[idx].primitive.indexType[group] = gl.UNSIGNED_SHORT
 			case 4:
-				object.indexType[group] = gl.UNSIGNED_INT
+				unit.objects[idx].primitive.indexType[group] = gl.UNSIGNED_INT
 			}
 			gl.BindBuffer(gl.ELEMENT_ARRAY_BUFFER, 0)
 		}
@@ -2036,7 +2035,7 @@ func (pv *UnitPreviewState) loadSpeedtree(speedtreeID stingray.FileID, mainData,
 		boundingBox.generate(1)
 		gl.BindVertexArray(boundingBox.vao)
 
-		verts := pv.getAABBVertices(speedtreeID, name)
+		verts := unit.objects[idx].boundingBox.vertices()
 		gl.BindBuffer(gl.ARRAY_BUFFER, boundingBox.vbo)
 		defer gl.BindBuffer(gl.ARRAY_BUFFER, 0)
 		gl.BufferData(gl.ARRAY_BUFFER, len(verts)*3*4, gl.Ptr(verts[:]), gl.STATIC_DRAW)
@@ -2050,37 +2049,9 @@ func (pv *UnitPreviewState) loadSpeedtree(speedtreeID stingray.FileID, mainData,
 		gl.VertexAttribPointer(0, 3, gl.FLOAT, false, 3*4, nil)
 		gl.EnableVertexAttribArray(0)
 
-		// Setup instance model/normal matrix attributes
-		gl.BindBuffer(gl.ARRAY_BUFFER, boundingBox.imbo)
-		gl.EnableVertexAttribArray(7)
-		gl.VertexAttribPointerWithOffset(7, 4, gl.FLOAT, false, 7*16, uintptr(0*16))
-		gl.VertexAttribDivisor(7, 1)
+		boundingBox.setupInstanceMatrices()
 
-		gl.EnableVertexAttribArray(8)
-		gl.VertexAttribPointerWithOffset(8, 4, gl.FLOAT, false, 7*16, uintptr(1*16))
-		gl.VertexAttribDivisor(8, 1)
-
-		gl.EnableVertexAttribArray(9)
-		gl.VertexAttribPointerWithOffset(9, 4, gl.FLOAT, false, 7*16, uintptr(2*16))
-		gl.VertexAttribDivisor(9, 1)
-
-		gl.EnableVertexAttribArray(10)
-		gl.VertexAttribPointerWithOffset(10, 4, gl.FLOAT, false, 7*16, uintptr(3*16))
-		gl.VertexAttribDivisor(10, 1)
-
-		gl.EnableVertexAttribArray(11)
-		gl.VertexAttribPointerWithOffset(11, 3, gl.FLOAT, false, 7*16, uintptr(4*16))
-		gl.VertexAttribDivisor(11, 1)
-
-		gl.EnableVertexAttribArray(12)
-		gl.VertexAttribPointerWithOffset(12, 3, gl.FLOAT, false, 7*16, uintptr(5*16))
-		gl.VertexAttribDivisor(12, 1)
-
-		gl.EnableVertexAttribArray(13)
-		gl.VertexAttribPointerWithOffset(13, 3, gl.FLOAT, false, 7*16, uintptr(6*16))
-		gl.VertexAttribDivisor(13, 1)
-
-		pv.boundingBoxes[speedtreeID][name] = boundingBox
+		unit.objects[idx].boundingBox.primitive = boundingBox
 	}
 
 	// Create dummy skeleton since speedtrees don't seem to have one
@@ -2099,45 +2070,13 @@ func (pv *UnitPreviewState) loadSpeedtree(speedtreeID stingray.FileID, mainData,
 		gl.VertexAttribPointer(0, 3, gl.FLOAT, false, 3*4, nil)
 		gl.EnableVertexAttribArray(0)
 
-		// Setup instance model/normal matrix attributes
-		gl.BindBuffer(gl.ARRAY_BUFFER, skeleton.imbo)
-		gl.EnableVertexAttribArray(7)
-		gl.VertexAttribPointerWithOffset(7, 4, gl.FLOAT, false, 7*16, uintptr(0*16))
-		gl.VertexAttribDivisor(7, 1)
-
-		gl.EnableVertexAttribArray(8)
-		gl.VertexAttribPointerWithOffset(8, 4, gl.FLOAT, false, 7*16, uintptr(1*16))
-		gl.VertexAttribDivisor(8, 1)
-
-		gl.EnableVertexAttribArray(9)
-		gl.VertexAttribPointerWithOffset(9, 4, gl.FLOAT, false, 7*16, uintptr(2*16))
-		gl.VertexAttribDivisor(9, 1)
-
-		gl.EnableVertexAttribArray(10)
-		gl.VertexAttribPointerWithOffset(10, 4, gl.FLOAT, false, 7*16, uintptr(3*16))
-		gl.VertexAttribDivisor(10, 1)
-
-		gl.EnableVertexAttribArray(11)
-		gl.VertexAttribPointerWithOffset(11, 3, gl.FLOAT, false, 7*16, uintptr(4*16))
-		gl.VertexAttribDivisor(11, 1)
-
-		gl.EnableVertexAttribArray(12)
-		gl.VertexAttribPointerWithOffset(12, 3, gl.FLOAT, false, 7*16, uintptr(5*16))
-		gl.VertexAttribDivisor(12, 1)
-
-		gl.EnableVertexAttribArray(13)
-		gl.VertexAttribPointerWithOffset(13, 3, gl.FLOAT, false, 7*16, uintptr(6*16))
-		gl.VertexAttribDivisor(13, 1)
+		skeleton.setupInstanceMatrices()
 		skeleton.numVertices = int32(len(skeletonVertices))
 		skeleton.numIndices[0] = int32(len(skeletonIndices))
-		if _, contains = pv.skeletons[speedtreeID]; contains {
-			pv.skeletons[speedtreeID].delete(pv.ml)
-		}
-		pv.skeletonPositions[speedtreeID] = skeletonVertices
-		pv.skeletons[speedtreeID] = skeleton
-	}
 
-	pv.objects[speedtreeID][name] = object
+		unit.skeleton.positions = skeletonVertices
+		unit.skeleton.primitive = skeleton
+	}
 
 	if setModelPos {
 		pv.modelPos = mgl32.Vec4{0.0, 0.0, 0.0, 1.0}
@@ -2204,10 +2143,13 @@ func (pv *UnitPreviewState) loadArmorSet(armorSets []datalib.ArmorSet) {
 			if err := pv.loadUnit(fileId, unitMain, unitGpu); err != nil {
 				continue
 			}
-			if pv.objectsStateMachines == nil {
-				pv.objectsStateMachines = make(map[stingray.FileID]stingray.FileID)
+			var unit unitPreviewUnit
+			var contains bool
+			if unit, contains = pv.units[fileId]; !contains {
+				unit = unitPreviewUnit{}
 			}
-			pv.objectsStateMachines[fileId] = stingray.NewFileID(avatarStateMachine, STATEMACHINE)
+			unit.stateMachine = stingray.NewFileID(avatarStateMachine, STATEMACHINE)
+			pv.units[fileId] = unit
 			switch set.UnitMetadata[childHash].BodyType {
 			case datalib.BodyTypeAny:
 				node := pv.nodes[stingray.Sum("body_any")]
@@ -2284,34 +2226,6 @@ func (pv *UnitPreviewState) computeMVP(aspectRatio float32, animate bool) (
 	return
 }
 
-var aabbIndices = [12 * 3]uint32{
-	1, 2, 0,
-	1, 3, 2,
-	0, 6, 4,
-	0, 2, 6,
-	4, 7, 5,
-	4, 6, 7,
-	5, 3, 1,
-	5, 7, 3,
-	2, 3, 7,
-	2, 7, 6,
-	0, 4, 5,
-	0, 5, 1,
-}
-
-func (pv *UnitPreviewState) getAABBVertices(fileId stingray.FileID, name string) [8]mgl32.Vec3 {
-	return [8]mgl32.Vec3{
-		{pv.aabb[fileId][name][0][0], pv.aabb[fileId][name][0][1], pv.aabb[fileId][name][0][2]},
-		{pv.aabb[fileId][name][0][0], pv.aabb[fileId][name][0][1], pv.aabb[fileId][name][1][2]},
-		{pv.aabb[fileId][name][0][0], pv.aabb[fileId][name][1][1], pv.aabb[fileId][name][0][2]},
-		{pv.aabb[fileId][name][0][0], pv.aabb[fileId][name][1][1], pv.aabb[fileId][name][1][2]},
-		{pv.aabb[fileId][name][1][0], pv.aabb[fileId][name][0][1], pv.aabb[fileId][name][0][2]},
-		{pv.aabb[fileId][name][1][0], pv.aabb[fileId][name][0][1], pv.aabb[fileId][name][1][2]},
-		{pv.aabb[fileId][name][1][0], pv.aabb[fileId][name][1][1], pv.aabb[fileId][name][0][2]},
-		{pv.aabb[fileId][name][1][0], pv.aabb[fileId][name][1][1], pv.aabb[fileId][name][1][2]},
-	}
-}
-
 func sum(s []int32) (result int32) {
 	result = 0
 	for _, val := range s {
@@ -2320,95 +2234,82 @@ func sum(s []int32) (result int32) {
 	return
 }
 
-func (pv *UnitPreviewState) initDrawList(hash stingray.FileID, name string) {
-	if pv.objectDrawList == nil {
-		pv.objectDrawList = make(map[stingray.FileID]map[string][]float32)
-	}
-	if _, contains := pv.objectDrawList[hash]; !contains {
-		pv.objectDrawList[hash] = make(map[string][]float32)
-	}
-	if _, contains := pv.objectDrawList[hash][name]; !contains {
-		pv.objectDrawList[hash][name] = make([]float32, 0)
-	}
-}
-
 func (pv *UnitPreviewState) drawLists(_ imgui.Vec2, model, view, projection mgl32.Mat4, viewPosition mgl32.Vec3) {
 	gl.Enable(gl.DEPTH_TEST)
-	sortedFileIds := slices.SortedFunc(maps.Keys(pv.objects), func(a, b stingray.FileID) int {
+	sortedFileIds := slices.SortedFunc(maps.Keys(pv.units), func(a, b stingray.FileID) int {
 		return stingray.Hash.Cmp(a.Name, b.Name)
 	})
 	for _, fileId := range sortedFileIds {
-		sortedMeshes := slices.Sorted(maps.Keys(pv.objects[fileId]))
-		for _, mesh := range sortedMeshes {
-			pv.updateBones(fileId, pv.objects[fileId][mesh].matrix)
-			list := pv.objectDrawList[fileId][mesh]
-			instanceCount := int32(len(list)) / (7 * 4)
-			object := pv.objects[fileId][mesh]
+		unit := pv.units[fileId]
+		for idx := range unit.objects {
+			pv.updateBones(fileId, pv.units[fileId].objects[idx].primitive.matrix)
+			list := pv.units[fileId].objects[idx].instanceMatrices
+			instanceCount := int32(len(list)) / (7 * 4) // mat4 and mat3 stored as 7 vec4s
 
-			gl.BindVertexArray(object.vao)
-			if instanceCount > 0 && instanceCount != object.numInstances {
-				gl.BindBuffer(gl.ARRAY_BUFFER, object.imbo)
+			gl.BindVertexArray(unit.objects[idx].primitive.vao)
+			if instanceCount > 0 && instanceCount != unit.objects[idx].primitive.numInstances {
+				gl.BindBuffer(gl.ARRAY_BUFFER, unit.objects[idx].primitive.imbo)
 				gl.BufferData(gl.ARRAY_BUFFER, len(list)*4, gl.Ptr(list), gl.STATIC_DRAW)
-				object.numInstances = instanceCount
-			} else if instanceCount != object.numInstances {
-				object.numInstances = instanceCount
+				unit.objects[idx].primitive.numInstances = instanceCount
+			} else if instanceCount != unit.objects[idx].primitive.numInstances {
+				unit.objects[idx].primitive.numInstances = instanceCount
 			}
-			pv.objects[fileId][mesh] = object
-			if object.numInstances == 0 {
+			if unit.objects[idx].primitive.numInstances == 0 {
 				continue
 			}
 
 			if pv.showWireframe {
-				if !object.wireframe.Use() {
+				if !unit.objects[idx].primitive.wireframe.Use() {
 					continue
 				}
-				if err := object.wireframe.SetUniform("model", 1, model); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
+				if err := unit.objects[idx].primitive.wireframe.SetUniform("model", 1, model); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 					panic(err)
 				}
-				if err := object.wireframe.SetUniform("view", 1, view); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
+				if err := unit.objects[idx].primitive.wireframe.SetUniform("view", 1, view); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 					panic(err)
 				}
-				if err := object.wireframe.SetUniform("projection", 1, projection); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
+				if err := unit.objects[idx].primitive.wireframe.SetUniform("projection", 1, projection); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 					panic(err)
 				}
-				if err := object.wireframe.SetUniform("color", 1, pv.wireframeColor); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
+				if err := unit.objects[idx].primitive.wireframe.SetUniform("color", 1, pv.wireframeColor); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 					panic(err)
 				}
-				if err := object.wireframe.SetUniform("hasVisibilityMasks", 1, &object.hasVisibilityMasks); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
+				if err := unit.objects[idx].primitive.wireframe.SetUniform("hasVisibilityMasks", 1, &unit.objects[idx].primitive.hasVisibilityMasks); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 					panic(err)
 				}
-				if err := object.wireframe.SetUniform("udimShown[0]", 64, &pv.udimsShown[0]); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
+				if err := unit.objects[idx].primitive.wireframe.SetUniform("udimShown[0]", 64, &pv.udimsShown[0]); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 					panic(err)
 				}
 			}
-			for group, ibo := range object.ibos {
+			for group, ibo := range unit.objects[idx].primitive.ibos {
 				if !pv.showWireframe {
-					if group >= len(object.materials) {
+					if group >= len(unit.objects[idx].primitive.materials) {
 						continue
 					}
-					if !object.materials[group].Use() {
+					if !unit.objects[idx].primitive.materials[group].Use() {
 						continue
 					}
-					if err := object.materials[group].SetUniform("model", 1, model); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
+					if err := unit.objects[idx].primitive.materials[group].SetUniform("model", 1, model); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 						panic(err)
 					}
-					if err := object.materials[group].SetUniform("view", 1, view); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
+					if err := unit.objects[idx].primitive.materials[group].SetUniform("view", 1, view); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 						panic(err)
 					}
-					if err := object.materials[group].SetUniform("projection", 1, projection); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
+					if err := unit.objects[idx].primitive.materials[group].SetUniform("projection", 1, projection); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 						panic(err)
 					}
-					if err := object.materials[group].SetUniform("viewPosition", 1, viewPosition); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
+					if err := unit.objects[idx].primitive.materials[group].SetUniform("viewPosition", 1, viewPosition); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 						panic(err)
 					}
-					if err := object.materials[group].SetUniform("udimShown[0]", 64, &pv.udimsShown[0]); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
+					if err := unit.objects[idx].primitive.materials[group].SetUniform("udimShown[0]", 64, &pv.udimsShown[0]); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 						panic(err)
 					}
 				}
 				gl.BindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo)
-				gl.DrawElementsInstanced(gl.TRIANGLES, object.numIndices[group], object.indexType[group], nil, instanceCount)
+				gl.DrawElementsInstanced(gl.TRIANGLES, unit.objects[idx].primitive.numIndices[group], unit.objects[idx].primitive.indexType[group], nil, instanceCount)
 			}
 		}
+		pv.units[fileId] = unit
 	}
 	gl.ActiveTexture(gl.TEXTURE0)
 	gl.BindTexture(gl.TEXTURE_2D, 0)
@@ -2421,60 +2322,59 @@ func (pv *UnitPreviewState) drawLists(_ imgui.Vec2, model, view, projection mgl3
 
 func (pv *UnitPreviewState) drawListsNormalVis(_ imgui.Vec2, model, view, projection mgl32.Mat4) {
 	gl.Enable(gl.DEPTH_TEST)
-	sortedFileIds := slices.SortedFunc(maps.Keys(pv.objects), func(a, b stingray.FileID) int {
+	sortedFileIds := slices.SortedFunc(maps.Keys(pv.units), func(a, b stingray.FileID) int {
 		return stingray.Hash.Cmp(a.Name, b.Name)
 	})
 	for _, fileId := range sortedFileIds {
-		sortedMeshes := slices.Sorted(maps.Keys(pv.objects[fileId]))
-		for _, mesh := range sortedMeshes {
-			list := pv.objectDrawList[fileId][mesh]
+		unit := pv.units[fileId]
+		for idx := range unit.objects {
+			list := unit.objects[idx].instanceMatrices
 			instanceCount := int32(len(list)) / (7 * 4)
-			object := pv.objects[fileId][mesh]
 
-			gl.BindVertexArray(object.vao)
-			if instanceCount > 0 && instanceCount != object.numInstances {
-				gl.BindBuffer(gl.ARRAY_BUFFER, object.imbo)
+			gl.BindVertexArray(unit.objects[idx].primitive.vao)
+			if instanceCount > 0 && instanceCount != unit.objects[idx].primitive.numInstances {
+				gl.BindBuffer(gl.ARRAY_BUFFER, unit.objects[idx].primitive.imbo)
 				gl.BufferData(gl.ARRAY_BUFFER, len(list)*4, gl.Ptr(list), gl.STATIC_DRAW)
-				object.numInstances = instanceCount
-			} else if instanceCount != object.numInstances {
-				object.numInstances = instanceCount
+				unit.objects[idx].primitive.numInstances = instanceCount
+			} else if instanceCount != unit.objects[idx].primitive.numInstances {
+				unit.objects[idx].primitive.numInstances = instanceCount
 			}
-			pv.objects[fileId][mesh] = object
-			if object.numInstances == 0 {
+			if unit.objects[idx].primitive.numInstances == 0 {
 				continue
 			}
 
-			if !object.normalVis.Use() {
+			if !unit.objects[idx].primitive.normalVis.Use() {
 				continue
 			}
-			if err := object.normalVis.SetUniform("model", 1, model); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
+			if err := unit.objects[idx].primitive.normalVis.SetUniform("model", 1, model); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 				// these should work, programmer error if they don't
 				panic(err)
 			}
-			if err := object.normalVis.SetUniform("view", 1, view); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
+			if err := unit.objects[idx].primitive.normalVis.SetUniform("view", 1, view); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 				panic(err)
 			}
-			if err := object.normalVis.SetUniform("projection", 1, projection); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
+			if err := unit.objects[idx].primitive.normalVis.SetUniform("projection", 1, projection); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 				panic(err)
 			}
 			normalLength := pv.viewDistance * 0.02
-			if err := object.normalVis.SetUniform("len", 1, &normalLength); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
+			if err := unit.objects[idx].primitive.normalVis.SetUniform("len", 1, &normalLength); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 				panic(err)
 			}
-			if err := object.normalVis.SetUniform("showTangentBitangent", 1, &pv.visualizeTangentBitangent); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
+			if err := unit.objects[idx].primitive.normalVis.SetUniform("showTangentBitangent", 1, &pv.visualizeTangentBitangent); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 				panic(err)
 			}
-			if err := object.normalVis.SetUniform("hasVisibilityMasks", 1, &object.hasVisibilityMasks); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
+			if err := unit.objects[idx].primitive.normalVis.SetUniform("hasVisibilityMasks", 1, &unit.objects[idx].primitive.hasVisibilityMasks); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 				panic(err)
 			}
-			if err := object.normalVis.SetUniform("udimShown[0]", 64, &pv.udimsShown[0]); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
+			if err := unit.objects[idx].primitive.normalVis.SetUniform("udimShown[0]", 64, &pv.udimsShown[0]); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 				panic(err)
 			}
-			for group, ibo := range object.ibos {
+			for group, ibo := range unit.objects[idx].primitive.ibos {
 				gl.BindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo)
-				gl.DrawElementsInstanced(gl.POINTS, object.numIndices[group], object.indexType[group], nil, instanceCount)
+				gl.DrawElementsInstanced(gl.POINTS, unit.objects[idx].primitive.numIndices[group], unit.objects[idx].primitive.indexType[group], nil, instanceCount)
 			}
 		}
+		pv.units[fileId] = unit
 	}
 	gl.ActiveTexture(gl.TEXTURE0)
 	gl.BindTexture(gl.TEXTURE_2D, 0)
@@ -2503,32 +2403,31 @@ func (pv *UnitPreviewState) drawListsBoundingBoxes(_ imgui.Vec2, model, view, pr
 	if err := pv.boundingBoxMaterial.SetUniform("projection", 1, projection); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 		panic(err)
 	}
-	sortedFileIds := slices.SortedFunc(maps.Keys(pv.objects), func(a, b stingray.FileID) int {
+	sortedFileIds := slices.SortedFunc(maps.Keys(pv.units), func(a, b stingray.FileID) int {
 		return stingray.Hash.Cmp(a.Name, b.Name)
 	})
 	for _, fileId := range sortedFileIds {
-		sortedMeshes := slices.Sorted(maps.Keys(pv.objects[fileId]))
-		for _, mesh := range sortedMeshes {
-			list := pv.objectDrawList[fileId][mesh]
+		unit := pv.units[fileId]
+		for idx := range unit.objects {
+			list := unit.objects[idx].instanceMatrices
 			instanceCount := int32(len(list)) / (7 * 4)
-			object := pv.boundingBoxes[fileId][mesh]
 
-			gl.BindVertexArray(object.vao)
-			if instanceCount > 0 && instanceCount != object.numInstances {
-				gl.BindBuffer(gl.ARRAY_BUFFER, object.imbo)
+			gl.BindVertexArray(unit.objects[idx].boundingBox.primitive.vao)
+			if instanceCount > 0 && instanceCount != unit.objects[idx].boundingBox.primitive.numInstances {
+				gl.BindBuffer(gl.ARRAY_BUFFER, unit.objects[idx].boundingBox.primitive.imbo)
 				gl.BufferData(gl.ARRAY_BUFFER, len(list)*4, gl.Ptr(list), gl.STATIC_DRAW)
-				object.numInstances = instanceCount
-			} else if instanceCount != object.numInstances {
-				object.numInstances = instanceCount
+				unit.objects[idx].boundingBox.primitive.numInstances = instanceCount
+			} else if instanceCount != unit.objects[idx].boundingBox.primitive.numInstances {
+				unit.objects[idx].boundingBox.primitive.numInstances = instanceCount
 			}
-			pv.boundingBoxes[fileId][mesh] = object
-			if object.numInstances == 0 {
+			if unit.objects[idx].boundingBox.primitive.numInstances == 0 {
 				continue
 			}
 
-			gl.BindVertexArray(object.vao)
-			gl.DrawElementsInstanced(gl.TRIANGLES, object.numIndices[0], gl.UNSIGNED_INT, nil, object.numInstances)
+			gl.BindVertexArray(unit.objects[idx].boundingBox.primitive.vao)
+			gl.DrawElementsInstanced(gl.TRIANGLES, unit.objects[idx].boundingBox.primitive.numIndices[0], gl.UNSIGNED_INT, nil, unit.objects[idx].boundingBox.primitive.numInstances)
 		}
+		pv.units[fileId] = unit
 	}
 	gl.BindVertexArray(0)
 	gl.UseProgram(0)
@@ -2555,30 +2454,31 @@ func (pv *UnitPreviewState) drawListsSkeletons(_ imgui.Vec2, model, view, projec
 	if err := pv.boundingBoxMaterial.SetUniform("projection", 1, projection); err != nil && err != preview_mats.UNIFORM_NOT_FOUND {
 		panic(err)
 	}
-	sortedFileIds := slices.SortedFunc(maps.Keys(pv.objects), func(a, b stingray.FileID) int {
+	sortedFileIds := slices.SortedFunc(maps.Keys(pv.units), func(a, b stingray.FileID) int {
 		return stingray.Hash.Cmp(a.Name, b.Name)
 	})
 	for _, fileId := range sortedFileIds {
-		list := pv.objectDrawList[fileId][filediverSkeleton]
+		unit := pv.units[fileId]
+		idx := unit.namesToObjects[filediverSkeleton]
+		list := unit.objects[idx].instanceMatrices
 		instanceCount := int32(len(list)) / (7 * 4)
-		object := pv.skeletons[fileId]
 
-		gl.BindVertexArray(object.vao)
-		if instanceCount > 0 && instanceCount != object.numInstances {
-			gl.BindBuffer(gl.ARRAY_BUFFER, object.imbo)
+		gl.BindVertexArray(unit.skeleton.primitive.vao)
+		if instanceCount > 0 && instanceCount != unit.skeleton.primitive.numInstances {
+			gl.BindBuffer(gl.ARRAY_BUFFER, unit.skeleton.primitive.imbo)
 			gl.BufferData(gl.ARRAY_BUFFER, len(list)*4, gl.Ptr(list), gl.STATIC_DRAW)
-			object.numInstances = instanceCount
-		} else if instanceCount != object.numInstances {
-			object.numInstances = instanceCount
+			unit.skeleton.primitive.numInstances = instanceCount
+		} else if instanceCount != unit.skeleton.primitive.numInstances {
+			unit.skeleton.primitive.numInstances = instanceCount
 		}
-		pv.skeletons[fileId] = object
-		if object.numInstances == 0 {
+		pv.units[fileId] = unit
+		if unit.skeleton.primitive.numInstances == 0 {
 			continue
 		}
 
-		gl.BindVertexArray(object.vao)
-		gl.BindBuffer(gl.ELEMENT_ARRAY_BUFFER, object.ibos[0])
-		gl.DrawElementsInstanced(gl.LINES, object.numIndices[0], gl.UNSIGNED_INT, nil, object.numInstances)
+		gl.BindVertexArray(unit.skeleton.primitive.vao)
+		gl.BindBuffer(gl.ELEMENT_ARRAY_BUFFER, unit.skeleton.primitive.ibos[0])
+		gl.DrawElementsInstanced(gl.LINES, unit.skeleton.primitive.numIndices[0], gl.UNSIGNED_INT, nil, unit.skeleton.primitive.numInstances)
 	}
 	gl.BindVertexArray(0)
 	gl.UseProgram(0)
@@ -2586,34 +2486,43 @@ func (pv *UnitPreviewState) drawListsSkeletons(_ imgui.Vec2, model, view, projec
 }
 
 func (pv *UnitPreviewState) drawObject(hash stingray.FileID, matrix, sceneModel mgl32.Mat4) {
-	for name := range pv.objects[hash] {
-		if shown, contains := pv.objectsShown[hash][name]; contains && !shown {
+	unit := pv.units[hash]
+	for name, object := range unit.objects {
+		if !object.shown {
 			continue
 		}
-		pv.initDrawList(hash, name)
-		model := matrix.Mul4(pv.objects[hash][name].matrix)
+		object.initDrawList()
+		model := matrix.Mul4(object.primitive.matrix)
 		normal := sceneModel.Mul4(model).Inv().Transpose()
-		pv.objectDrawList[hash][name] = append(pv.objectDrawList[hash][name], model[:]...)
-		pv.objectDrawList[hash][name] = append(pv.objectDrawList[hash][name], normal[:12]...)
+		object.instanceMatrices = append(object.instanceMatrices, model[:]...)
+		object.instanceMatrices = append(object.instanceMatrices, normal[:12]...)
+		unit.objects[name] = object
 	}
+	pv.units[hash] = unit
 }
 
 func (pv *UnitPreviewState) drawBoundingBox(hash stingray.FileID, matrix, _ mgl32.Mat4) {
-	for name := range pv.boundingBoxes[hash] {
-		if shown, contains := pv.objectsShown[hash][name]; contains && !shown {
+	unit := pv.units[hash]
+	for name, object := range unit.objects {
+		if !object.shown {
 			continue
 		}
-		pv.initDrawList(hash, name)
-		model := matrix.Mul4(pv.aabbMat[hash][name])
-		pv.objectDrawList[hash][name] = append(pv.objectDrawList[hash][name], model[:]...)
-		pv.objectDrawList[hash][name] = append(pv.objectDrawList[hash][name], make([]float32, 12)...)
+		object.initDrawList()
+		model := matrix.Mul4(object.boundingBox.matrix)
+		object.instanceMatrices = append(object.instanceMatrices, model[:]...)
+		object.instanceMatrices = append(object.instanceMatrices, make([]float32, 12)...)
+		unit.objects[name] = object
 	}
+	pv.units[hash] = unit
 }
 
 func (pv *UnitPreviewState) drawSkeleton(hash stingray.FileID, matrix, _ mgl32.Mat4) {
-	pv.initDrawList(hash, filediverSkeleton)
-	pv.objectDrawList[hash][filediverSkeleton] = append(pv.objectDrawList[hash][filediverSkeleton], matrix[:]...)
-	pv.objectDrawList[hash][filediverSkeleton] = append(pv.objectDrawList[hash][filediverSkeleton], make([]float32, 12)...)
+	unit := pv.units[hash]
+	idx := unit.namesToObjects[filediverSkeleton]
+	unit.objects[idx].initDrawList()
+	unit.objects[idx].instanceMatrices = append(unit.objects[idx].instanceMatrices, matrix[:]...)
+	unit.objects[idx].instanceMatrices = append(unit.objects[idx].instanceMatrices, make([]float32, 12)...)
+	pv.units[hash] = unit
 }
 
 func (pv *UnitPreviewState) getDrawNodeRecursiveFunc(drawCallback func(stingray.FileID, mgl32.Mat4, mgl32.Mat4), sceneModel mgl32.Mat4) (drawNode func(unitPreviewNode, stingray.FileID)) {
@@ -2635,7 +2544,7 @@ func (pv *UnitPreviewState) getDrawNodeRecursiveFunc(drawCallback func(stingray.
 }
 
 func (pv *UnitPreviewState) Draw(previewId string) {
-	if len(pv.objects) == 0 {
+	if len(pv.units) == 0 {
 		return
 	}
 
@@ -2708,16 +2617,13 @@ func (pv *UnitPreviewState) Draw(previewId string) {
 			if pv.visualizeNormals {
 				pv.drawListsNormalVis(size, sceneModel, view, projection)
 			}
-			pv.objectDrawList = nil
 			if pv.showAABB {
 				drawNodeBoundingBox(pv.root, pv.rootHash)
 				pv.drawListsBoundingBoxes(size, sceneModel, view, projection)
-				pv.objectDrawList = nil
 			}
 			if pv.showSkeleton {
 				drawNodeSkeletons(pv.root, pv.rootHash)
 				pv.drawListsSkeletons(size, sceneModel, view, projection)
-				pv.objectDrawList = nil
 			}
 
 			gl.BindVertexArray(0)
@@ -2761,11 +2667,12 @@ func (pv *UnitPreviewState) Draw(previewId string) {
 					if !contains {
 						continue
 					}
-					for name := range pv.objects[hash] {
-						positions := pv.getAABBVertices(hash, name)
+					unit := pv.units[hash]
+					for _, object := range unit.objects {
+						positions := object.boundingBox.vertices()
 						for _, vert := range positions {
 							maxCamDistDelta = max(maxCamDistDelta,
-								fitVertexCamDistDelta(node.matrix.Mul4(pv.aabbMat[hash][name]).Mul4x1(vert.Vec4(1.0)).Vec3()))
+								fitVertexCamDistDelta(node.matrix.Mul4(object.boundingBox.matrix).Mul4x1(vert.Vec4(1.0)).Vec3()))
 						}
 					}
 				}
@@ -2930,17 +2837,18 @@ func (pv *UnitPreviewState) Draw(previewId string) {
 							child.matrix = curr.matrix.Mul4(child.matrix)
 							findNearestNormal(child, childHash)
 						} else {
-							for name := range pv.meshPositions[childHash] {
-								if shown, contains := pv.objectsShown[childHash][name]; contains && !shown {
+							unit := pv.units[childHash]
+							for _, object := range unit.objects {
+								if !object.shown {
 									continue
 								}
-								if len(pv.meshPositions[childHash][name]) != len(pv.meshNormals[childHash][name]) {
+								if len(object.positions) != len(object.normals) {
 									continue
 								}
-								model := pv.model.Mul4(translation.Mul4(curr.matrix.Mul4(pv.objects[childHash][name].matrix)))
+								model := pv.model.Mul4(translation.Mul4(curr.matrix.Mul4(object.primitive.matrix)))
 								normalMat := model.Inv().Transpose().Mat3()
 								mvp := projection.Mul4(view).Mul4(model)
-								for i, vtx := range pv.meshPositions[childHash][name] {
+								for i, vtx := range object.positions {
 									v := mvp.Mul4x1(mgl32.Vec3(vtx).Vec4(1.0))
 									v = v.Mul(1 / v.W())
 									v[0] = (v[0] + 1) * size.X * 0.5
@@ -2950,7 +2858,7 @@ func (pv *UnitPreviewState) Draw(previewId string) {
 										closestPos = v.Vec2()
 										closestDist = dist
 										closestVertex = model.Mul4x1(mgl32.Vec3(vtx).Vec4(1.0)).Vec3()
-										normal := pv.meshNormals[childHash][name][i]
+										normal := object.normals[i]
 										closestNormal = normalMat.Mul3x1(normal)
 									}
 								}
@@ -2977,12 +2885,12 @@ func (pv *UnitPreviewState) Draw(previewId string) {
 	if imgui.Button(fnt.I.Home) {
 		pv.viewRotation = mgl32.Vec2{math.Pi, 0.0}
 		pv.modelPos = mgl32.Vec4{0, 0, 0, 1}
-		for hash := range pv.objects {
-			for name := range pv.objects[hash] {
-				if shown, contains := pv.objectsShown[hash][name]; contains && !shown {
+		for _, unit := range pv.units {
+			for _, object := range unit.objects {
+				if !object.shown {
 					continue
 				}
-				pv.modelPos = pv.objects[hash][name].matrix.Inv().Mul4x1(mgl32.Vec4{0, 0, 0, 1})
+				pv.modelPos = object.primitive.matrix.Inv().Mul4x1(mgl32.Vec4{0, 0, 0, 1})
 				break
 			}
 		}
@@ -2999,10 +2907,10 @@ func (pv *UnitPreviewState) Draw(previewId string) {
 		imgui.TextUnformatted("Mesh info")
 		imgui.Indent()
 		var numVertices, numIndices int = 0, 0
-		for hash := range pv.objects {
-			for name := range pv.objects[hash] {
-				numVertices += int(pv.objects[hash][name].numVertices)
-				indexCount := sum(pv.objects[hash][name].numIndices)
+		for _, unit := range pv.units {
+			for _, object := range unit.objects {
+				numVertices += int(object.primitive.numVertices)
+				indexCount := sum(object.primitive.numIndices)
 				numIndices += int(indexCount)
 			}
 		}
@@ -3218,17 +3126,18 @@ func (pv *UnitPreviewState) Draw(previewId string) {
 	}
 
 	if len(pv.previousSelectedArchives) != len(currentArchives) {
-		for hash := range pv.objects {
-			for name := range pv.objects[hash] {
-				armorInfo := pv.getArmorInfo(pv.objects[hash][name].name)
-				for group := range pv.objects[hash][name].materials {
-					material := pv.objects[hash][name].materials[group]
+		for hash, unit := range pv.units {
+			for name, object := range unit.objects {
+				armorInfo := pv.getArmorInfo(object.primitive.name)
+				for group, material := range object.primitive.materials {
 					mat, _ := loadMaterialInfo(pv.getResource, material.ID())
 					overrideLUTMaterial(mat, armorInfo, pv.selectedCamo)
 					material = pv.ml.LoadMaterial(material.ID(), material.Name(), material.Shown(), mat, material, hash)
-					pv.objects[hash][name].materials[group] = material
+					object.primitive.materials[group] = material
 				}
+				unit.objects[name] = object
 			}
+			pv.units[hash] = unit
 		}
 		pv.finalizeObjectMaterials()
 
@@ -3258,39 +3167,6 @@ func cmpHashStringsGenerator(lookupHash func(stingray.Hash) string, nodes map[st
 			bString = nodes[b.Name].name
 		}
 		return strings.Compare(aString, bString)
-	}
-}
-
-func (pv *UnitPreviewState) drawUnitMaterialSettings(unit stingray.FileID, object map[string]unitPreviewPrimitive, flags imgui.TreeNodeFlags) {
-	unitMeshNames := slices.Sorted(maps.Keys(object))
-	for _, mesh := range unitMeshNames {
-		shown := pv.objectsShown[unit][mesh]
-		color := imgui.StyleColorVec4(imgui.ColText)
-		if !shown {
-			color = imgui.StyleColorVec4(imgui.ColTextDisabled)
-		}
-		if !imutils.TreeNodeExcf(*color, flags, "%s %s", fnt.I.DeployedCode, mesh) {
-			continue
-		}
-
-		var icon string
-		if shown {
-			icon = fnt.I.Visibility
-		} else {
-			icon = fnt.I.VisibilityOff
-		}
-		rootPos := imgui.CursorScreenPos()
-		size := imgui.NewVec2(imgui.ContentRegionAvail().X, imgui.FontSize())
-		imutils.Textcf(*color, "%v Toggle Visibility", icon)
-		imgui.SetCursorScreenPos(rootPos)
-		imgui.SetNextItemAllowOverlap()
-		if imgui.InvisibleButton("btnMesh", size) {
-			pv.objectsShown[unit][mesh] = !shown
-		}
-		for idx := range pv.objects[unit][mesh].materials {
-			pv.objects[unit][mesh].materials[idx].DrawTree(flags, color, shown)
-		}
-		imgui.TreePop()
 	}
 }
 
@@ -3340,15 +3216,16 @@ func (pv *UnitPreviewState) drawNodeTree(curr unitPreviewNode, nodeId stingray.F
 		}
 
 		unitHashesSorted := slices.SortedFunc(slices.Values(units), cmpHashStringsGenerator(pv.lookupHash, nil))
-		for _, unit := range unitHashesSorted {
-			if _, contains := pv.objects[unit]; !contains {
+		for _, id := range unitHashesSorted {
+			if _, contains := pv.units[id]; !contains {
 				continue
 			}
-			object := pv.objects[unit]
-			if !imgui.TreeNodeExStrV(fmt.Sprintf("%v %v", fnt.I.Box, filepath.Base(pv.lookupHash(unit.Name))), flags) {
+			unit := pv.units[id]
+			if !imgui.TreeNodeExStrV(fmt.Sprintf("%v %v", fnt.I.Box, filepath.Base(pv.lookupHash(id.Name))), flags) {
 				continue
 			}
-			pv.drawUnitMaterialSettings(unit, object, flags)
+			unit.drawMaterialSettings(flags)
+			pv.units[id] = unit
 
 			imgui.TreePop()
 		}
@@ -3477,9 +3354,9 @@ func (pv *UnitPreviewState) updateBones(fileID stingray.FileID, matrix mgl32.Mat
 	if pv.animation.UseRestPose() || !pv.enableAnimation {
 		animate = 0
 	}
-	if pv.objectsStateMachines != nil {
-		stateMachine, contains := pv.objectsStateMachines[fileID]
-		if !contains || stateMachine.Name.Value == 0x0 {
+	if pv.units != nil {
+		unit, contains := pv.units[fileID]
+		if !contains || unit.stateMachine.Name.Value == 0x0 {
 			animate = 0
 		}
 	}
