@@ -308,6 +308,12 @@ type unitPreviewObject struct {
 func (u *unitPreviewObject) initDrawList() {
 	if u.instanceMatrices == nil {
 		u.instanceMatrices = make([]float32, 0)
+	}
+}
+
+func (u *unitPreviewObject) clearDrawList() {
+	if u.instanceMatrices == nil {
+		u.instanceMatrices = make([]float32, 0)
 	} else {
 		u.instanceMatrices = u.instanceMatrices[:0]
 	}
@@ -354,8 +360,8 @@ func (u *unitPreviewUnit) drawMaterialSettings(flags imgui.TreeNodeFlags) {
 		if imgui.InvisibleButton("btnMesh", size) {
 			u.objects[idx].shown = !u.objects[idx].shown
 		}
-		for idx := range u.objects[idx].primitive.materials {
-			u.objects[idx].primitive.materials[idx].DrawTree(flags, color, u.objects[idx].shown)
+		for matIdx := range u.objects[idx].primitive.materials {
+			u.objects[idx].primitive.materials[matIdx].DrawTree(flags, color, u.objects[idx].shown)
 		}
 		imgui.TreePop()
 	}
@@ -1925,7 +1931,7 @@ func (pv *UnitPreviewState) loadSpeedtree(speedtreeID stingray.FileID, mainData,
 		gl.BufferData(gl.ARRAY_BUFFER, int(vertexDef.Count*vertexDef.Stride), gl.Ptr(&gpuData[vertexDef.Offset]), gl.STATIC_DRAW)
 
 		offset := uintptr(0)
-		for idx, attr := range info.VertexXML.Stream.Attribute {
+		for attrIdx, attr := range info.VertexXML.Stream.Attribute {
 			var gltype uint32
 			var size uint32
 			switch attr.Type {
@@ -1997,14 +2003,14 @@ func (pv *UnitPreviewState) loadSpeedtree(speedtreeID stingray.FileID, mainData,
 			switch gltype {
 			case gl.BYTE, gl.UNSIGNED_BYTE, gl.SHORT, gl.UNSIGNED_SHORT, gl.INT, gl.UNSIGNED_INT:
 				if !normalize {
-					gl.VertexAttribIPointerWithOffset(uint32(idx), int32(attr.Count), gltype, int32(vertexDef.Stride), offset)
+					gl.VertexAttribIPointerWithOffset(uint32(attrIdx), int32(attr.Count), gltype, int32(vertexDef.Stride), offset)
 				} else {
-					gl.VertexAttribPointerWithOffset(uint32(idx), int32(attr.Count), gltype, normalize, int32(vertexDef.Stride), offset)
+					gl.VertexAttribPointerWithOffset(uint32(attrIdx), int32(attr.Count), gltype, normalize, int32(vertexDef.Stride), offset)
 				}
 			default:
-				gl.VertexAttribPointerWithOffset(uint32(idx), int32(attr.Count), gltype, normalize, int32(vertexDef.Stride), offset)
+				gl.VertexAttribPointerWithOffset(uint32(attrIdx), int32(attr.Count), gltype, normalize, int32(vertexDef.Stride), offset)
 			}
-			gl.EnableVertexAttribArray(uint32(idx))
+			gl.EnableVertexAttribArray(uint32(attrIdx))
 			offset += uintptr(size * uint32(attr.Count))
 		}
 		unit.objects[idx].primitive.numVertices = int32(vertexDef.Count)
@@ -2083,6 +2089,7 @@ func (pv *UnitPreviewState) loadSpeedtree(speedtreeID stingray.FileID, mainData,
 	if setModelPos {
 		pv.modelPos = mgl32.Vec4{0.0, 0.0, 0.0, 1.0}
 	}
+	pv.units[speedtreeID] = unit
 
 	return nil
 }
@@ -2489,31 +2496,29 @@ func (pv *UnitPreviewState) drawListsSkeletons(_ imgui.Vec2, model, view, projec
 
 func (pv *UnitPreviewState) drawObject(hash stingray.FileID, matrix, sceneModel mgl32.Mat4) {
 	unit := pv.units[hash]
-	for name, object := range unit.objects {
-		if !object.shown {
+	for idx := range unit.objects {
+		if !unit.objects[idx].shown {
 			continue
 		}
-		object.initDrawList()
-		model := matrix.Mul4(object.primitive.matrix)
+		unit.objects[idx].initDrawList()
+		model := matrix.Mul4(unit.objects[idx].primitive.matrix)
 		normal := sceneModel.Mul4(model).Inv().Transpose()
-		object.instanceMatrices = append(object.instanceMatrices, model[:]...)
-		object.instanceMatrices = append(object.instanceMatrices, normal[:12]...)
-		unit.objects[name] = object
+		unit.objects[idx].instanceMatrices = append(unit.objects[idx].instanceMatrices, model[:]...)
+		unit.objects[idx].instanceMatrices = append(unit.objects[idx].instanceMatrices, normal[:12]...)
 	}
 	pv.units[hash] = unit
 }
 
 func (pv *UnitPreviewState) drawBoundingBox(hash stingray.FileID, matrix, _ mgl32.Mat4) {
 	unit := pv.units[hash]
-	for name, object := range unit.objects {
+	for idx, object := range unit.objects {
 		if !object.shown {
 			continue
 		}
-		object.initDrawList()
-		model := matrix.Mul4(object.boundingBox.matrix)
-		object.instanceMatrices = append(object.instanceMatrices, model[:]...)
-		object.instanceMatrices = append(object.instanceMatrices, make([]float32, 12)...)
-		unit.objects[name] = object
+		unit.objects[idx].initDrawList()
+		model := matrix.Mul4(unit.objects[idx].boundingBox.matrix)
+		unit.objects[idx].instanceMatrices = append(unit.objects[idx].instanceMatrices, model[:]...)
+		unit.objects[idx].instanceMatrices = append(unit.objects[idx].instanceMatrices, make([]float32, 12)...)
 	}
 	pv.units[hash] = unit
 }
@@ -2610,6 +2615,12 @@ func (pv *UnitPreviewState) Draw(previewId string) {
 			modelPos, viewPosition, view, projection := pv.computeMVP(size.X/size.Y, true)
 			translation := mgl32.Translate3D(modelPos.Vec3().Elem())
 			sceneModel := pv.model.Mul4(translation)
+
+			for hash := range pv.units {
+				for idx := range pv.units[hash].objects {
+					pv.units[hash].objects[idx].clearDrawList()
+				}
+			}
 
 			drawNode := pv.getDrawNodeRecursiveFunc(pv.drawObject, sceneModel)
 			drawNodeBoundingBox := pv.getDrawNodeRecursiveFunc(pv.drawBoundingBox, mgl32.Mat4{})
