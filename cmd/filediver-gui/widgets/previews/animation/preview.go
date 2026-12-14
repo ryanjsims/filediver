@@ -1,4 +1,4 @@
-package previews
+package animation
 
 import (
 	"encoding/binary"

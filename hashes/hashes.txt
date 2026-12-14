@@ -172635,6 +172635,7 @@ content/env_ship/generic/debug_ui_screen
 content/env_ship/generic/elevator
 content/env_ship/generic/elevator_train
 content/env_ship/generic/galactic_campaign_interact_point/galactic_campaign_interact_point
+content/env_ship/generic/multiplayer_screen
 content/env_ship/generic/settings_screen
 content/env_ship/generic/teleporter
 content/env_ship/greeble/alarm_01
@@ -177969,6 +177970,8 @@ content/fac_cyborgs/cha_cyborg_dog/animations/trot
 content/fac_cyborgs/cha_cyborg_dog/animations/trot_bwd
 content/fac_cyborgs/cha_cyborg_dog/animations/trot_left
 content/fac_cyborgs/cha_cyborg_dog/animations/trot_right
+content/fac_cyborgs/cha_cyborg_dog/animations/turns/turn_left
+content/fac_cyborgs/cha_cyborg_dog/animations/turns/turn_right
 content/fac_cyborgs/cha_cyborg_dog/animations/walk
 content/fac_cyborgs/cha_cyborg_dog/animations/walk_start_bwd
 content/fac_cyborgs/cha_cyborg_dog/animations/walk_start_fwd
@@ -201579,6 +201582,7 @@ content/ui/shared/temp/placeholder_images/stratagem_icon_placeholder
 content/ui/shared/temp/placeholder_images/stratagem_preview2_placeholder
 content/ui/shared/temp/placeholder_images/stratagem_preview_placeholder
 content/ui/shared/temp/transcendence_bg
+content/ui/shared/terminal/bot_cursor
 content/ui/shared/terminal/corp_monsolar_background
 content/ui/shared/terminal/corp_monsolar_main_logo
 content/ui/shared/terminal/corp_permacura_background
@@ -201610,12 +201614,14 @@ content/ui/shared/terminal/hud_objective_terminal_timer_fill
 content/ui/shared/terminal/hud_terminal_input_arrows
 content/ui/shared/terminal/hud_terminal_input_arrows_outline
 content/ui/shared/terminal/hud_terminal_stratagem
+content/ui/shared/terminal/press_button_outline
 content/ui/shared/terminal/solid_color_terminal
 content/ui/shared/terminal/superearth_background
 content/ui/shared/terminal/superearth_main_logo
 content/ui/shared/terminal/terminal_hud_warning_triangle
 content/ui/shared/terminal/wall_background
 content/ui/shared/terminal/wall_body
+content/ui/shared/terminal/wall_finish_line
 content/ui/shared/terminal/wall_head
 content/ui/shared/terminal/wall_neck
 content/ui/shared/ui_elements/logos/ps_logo

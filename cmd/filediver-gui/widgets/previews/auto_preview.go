@@ -16,7 +16,10 @@ import (
 	"github.com/ebitengine/oto/v3"
 	"github.com/xypwn/filediver/app/appconfig"
 	"github.com/xypwn/filediver/cmd/filediver-gui/imutils"
+	preview_animation "github.com/xypwn/filediver/cmd/filediver-gui/widgets/previews/animation"
 	"github.com/xypwn/filediver/cmd/filediver-gui/widgets/previews/common"
+	"github.com/xypwn/filediver/cmd/filediver-gui/widgets/previews/statemachine"
+	"github.com/xypwn/filediver/cmd/filediver-gui/widgets/previews/unit"
 	datalib "github.com/xypwn/filediver/datalibrary"
 	"github.com/xypwn/filediver/dds"
 	"github.com/xypwn/filediver/exec"
@@ -55,7 +58,7 @@ type AutoPreview struct {
 	activeType AutoPreviewType
 	activeID   stingray.FileID
 	previews   struct {
-		unit         *UnitPreviewState
+		unit         *unit.UnitPreview
 		audio        *WwisePreview
 		video        *BinkPreview
 		texture      *ImagePreview
@@ -64,8 +67,8 @@ type AutoPreview struct {
 		material     *MaterialPreview
 		xaml         *XamlPreview
 		font         *FontPreview
-		stateMachine *StateMachinePreview
-		animation    *AnimationPreview
+		stateMachine *statemachine.StateMachinePreview
+		animation    *preview_animation.AnimationPreview
 	}
 
 	hashes               map[stingray.Hash]string
@@ -114,7 +117,7 @@ func NewAutoPreview(otoCtx *oto.Context, cfg *appconfig.Config, audioSampleRate 
 		return
 	}
 
-	pv.previews.unit, err = NewUnitPreview(getResourceGenerator(true), pv.getOverride, armorParams, pv.lookupHash, pv.lookupThinHash, cfg)
+	pv.previews.unit, err = unit.NewUnitPreview(getResourceGenerator(true), pv.getOverride, armorParams, pv.lookupHash, pv.lookupThinHash, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -127,8 +130,8 @@ func NewAutoPreview(otoCtx *oto.Context, cfg *appconfig.Config, audioSampleRate 
 	pv.previews.material = NewMaterialPreview()
 	pv.previews.xaml = NewXamlPreview()
 	pv.previews.font = NewFontPreview()
-	pv.previews.stateMachine = NewStateMachinePreview(cfg, pv.lookupHash, pv.lookupThinHash)
-	pv.previews.animation = NewAnimationPreview(pv.lookupHash, pv.lookupThinHash, AnimationPreviewOnly)
+	pv.previews.stateMachine = statemachine.NewStateMachinePreview(cfg, pv.lookupHash, pv.lookupThinHash)
+	pv.previews.animation = preview_animation.NewAnimationPreview(pv.lookupHash, pv.lookupThinHash, preview_animation.AnimationPreviewOnly)
 	return pv, nil
 }
 
