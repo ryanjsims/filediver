@@ -308,6 +308,8 @@ type unitPreviewObject struct {
 func (u *unitPreviewObject) initDrawList() {
 	if u.instanceMatrices == nil {
 		u.instanceMatrices = make([]float32, 0)
+	} else {
+		u.instanceMatrices = u.instanceMatrices[:0]
 	}
 }
 
