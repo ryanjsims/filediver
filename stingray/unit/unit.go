@@ -595,6 +595,21 @@ type Info struct {
 	MeshLayouts            []MeshLayout
 }
 
+func RemapBoneIndex(info *Info, skeletonMapIdx int32, groupIdx int, boneIdx uint8) uint8 {
+	if int(skeletonMapIdx) >= len(info.SkeletonMaps) {
+		return boneIdx
+	}
+	skeletonMap := info.SkeletonMaps[skeletonMapIdx]
+	if groupIdx >= len(skeletonMap.RemapList) {
+		return boneIdx
+	}
+	if int(boneIdx) >= len(skeletonMap.RemapList[groupIdx]) {
+		return boneIdx
+	}
+	remapIdx := skeletonMap.RemapList[groupIdx][boneIdx]
+	return uint8(skeletonMap.BoneIndices[remapIdx])
+}
+
 func loadMesh(gpuR io.ReadSeeker, unitInfo *Info, info MeshInfo, layout MeshLayout, boneMap map[stingray.ThinHash]uint8) (Mesh, error) {
 	var mesh Mesh
 	var uvCoordLayers uint32 = 1
@@ -817,18 +832,7 @@ func loadMesh(gpuR io.ReadSeeker, unitInfo *Info, info MeshInfo, layout MeshLayo
 					}
 					// Remap the bone indices
 					for valIdx, value := range val {
-						if int(info.Header.SkeletonMapIdx) >= len(unitInfo.SkeletonMaps) {
-							break
-						}
-						skeletonMap := unitInfo.SkeletonMaps[info.Header.SkeletonMapIdx]
-						if groupIdx >= len(skeletonMap.RemapList) {
-							break
-						}
-						if int(value) >= len(skeletonMap.RemapList[groupIdx]) {
-							continue
-						}
-						remapIdx := skeletonMap.RemapList[groupIdx][value]
-						val[valIdx] = uint8(skeletonMap.BoneIndices[remapIdx])
+						val[valIdx] = RemapBoneIndex(unitInfo, info.Header.SkeletonMapIdx, groupIdx, value)
 						boneHash := unitInfo.Bones[val[valIdx]].NameHash
 						if boneMap != nil {
 							boneval, ok := boneMap[boneHash]
