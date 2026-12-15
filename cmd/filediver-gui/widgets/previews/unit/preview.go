@@ -1007,10 +1007,16 @@ func (pv *UnitPreview) loadUnit(fileID stingray.FileID, mainData, gpuData []byte
 	}
 	for name, mesh := range meshes {
 		idx := unit.namesToObjects[name]
+		bbBone := info.Bones[mesh.Info.Header.AABBTransformIndex]
 		unit.objects[idx].boundingBox = boundingBox{
 			extents: [2]mgl32.Vec3{mesh.Info.Header.AABB.Min, mesh.Info.Header.AABB.Max},
-			matrix:  info.Bones[mesh.Info.Header.AABBTransformIndex].Matrix,
+			matrix:  bbBone.Matrix,
 		}
+		if bbBoneIdx, contains := pv.boneMap[bbBone.NameHash]; contains {
+			unit.objects[idx].boundingBox.boneIdx = bbBoneIdx
+		}
+		// Upload bounding box data
+		unit.objects[idx].boundingBox.generate()
 
 		if len(mesh.Positions) == 0 {
 			// gui logger warning probably
@@ -1109,18 +1115,6 @@ func (pv *UnitPreview) loadUnit(fileID stingray.FileID, mainData, gpuData []byte
 		unit.objects[idx].normals = mesh.Normals
 
 		unit.objects[idx].primitive = primitive
-
-		// Upload bounding box data
-		{
-			unit.objects[idx].boundingBox.primitive.generate(1)
-
-			verts := unit.objects[idx].boundingBox.vertices()
-
-			unit.objects[idx].boundingBox.primitive.uploadObjectData(verts[:], nil, nil, nil, nil, nil, nil)
-
-			unit.objects[idx].boundingBox.primitive.setupInstanceMatrices()
-			unit.objects[idx].boundingBox.primitive.loadIndices([][]uint32{aabbIndices[:]})
-		}
 	}
 
 	unit.skeleton.load(info, pv.boneMap)
@@ -1448,29 +1442,7 @@ func (pv *UnitPreview) loadSpeedtree(speedtreeID stingray.FileID, mainData, gpuD
 	}
 
 	// Upload bounding box data
-	{
-		boundingBox := primitive{}
-		boundingBox.generate(1)
-		gl.BindVertexArray(boundingBox.vao)
-
-		verts := tree.objects[idx].boundingBox.vertices()
-		gl.BindBuffer(gl.ARRAY_BUFFER, boundingBox.vbo)
-		defer gl.BindBuffer(gl.ARRAY_BUFFER, 0)
-		gl.BufferData(gl.ARRAY_BUFFER, len(verts)*3*4, gl.Ptr(verts[:]), gl.STATIC_DRAW)
-
-		boundingBox.numIndices[0] = int32(len(aabbIndices))
-		boundingBox.numVertices = int32(len(verts))
-		gl.BindBuffer(gl.ELEMENT_ARRAY_BUFFER, boundingBox.ibos[0])
-		defer gl.BindBuffer(gl.ELEMENT_ARRAY_BUFFER, 0)
-		gl.BufferData(gl.ELEMENT_ARRAY_BUFFER, int(boundingBox.numIndices[0]*4), gl.Ptr(aabbIndices[:]), gl.STATIC_DRAW)
-
-		gl.VertexAttribPointer(0, 3, gl.FLOAT, false, 3*4, nil)
-		gl.EnableVertexAttribArray(0)
-
-		boundingBox.setupInstanceMatrices()
-
-		tree.objects[idx].boundingBox.primitive = boundingBox
-	}
+	tree.objects[idx].boundingBox.generate()
 
 	// Create dummy skeleton since speedtrees don't seem to have one
 	{
