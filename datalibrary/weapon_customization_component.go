@@ -54,8 +54,8 @@ type WeaponCustomizationComponent struct {
 	UnknownHash                             stingray.Hash          // [unit]Path to some unit (name length 22).
 	MuzzlePath                              stingray.Hash          // [unit]Path to the muzzle unit.
 	OpticsCrosshairParams                   mgl32.Vec2             // Offset and scale applied to the crosshair node in the optics unit. X=Forward offset, Y=Scale.
-	Unknown0Path                            stingray.Hash          // Paintscheme path? 26 chars long
-	Unknown1Path                            stingray.Hash          // Some other path - 31 chars long
+	ScopedShadingEnvironment                stingray.Hash          // The shading environment to use when in FPV.
+	ScopedBlurShadingEnvironment            stingray.Hash          // Same as 'scoped_shading_environment' but only when aiming + sets the property keys: 'dof_focal_far_max' and 'dof_focal_far_max_close'.
 	UnderbarrelPath                         stingray.Hash          // [adhd]Path to the underbarrel entity.
 	MaterialOverride                        WeaponMaterialOverride // Overrides the base material of the weapon.
 	TriggerSettings                         WeaponTriggerSettings  // Set trigger settings
@@ -116,8 +116,8 @@ type SimpleWeaponCustomizationComponent struct {
 	UnknownHash                             string                              `json:"unknown_hash"`
 	MuzzlePath                              string                              `json:"muzzle_path"`
 	OpticsCrosshairParams                   mgl32.Vec2                          `json:"optics_crosshair_params"`
-	Unknown0Path                            string                              `json:"unknown0_path"`
-	Unknown1Path                            string                              `json:"unknown1_path"`
+	ScopedShadingEnvironment                string                              `json:"scoped_shading_environment"`
+	ScopedBlurShadingEnvironment            string                              `json:"scoped_blur_shading_environment"`
 	UnderbarrelPath                         string                              `json:"underbarrel_path"`
 	MaterialOverride                        SimpleWeaponMaterialOverride        `json:"material_override"`
 	TriggerSettings                         SimpleWeaponTriggerSettings         `json:"trigger_settings"`
@@ -207,20 +207,20 @@ func (component WeaponCustomizationComponent) ToSimple(lookupHash HashLookup, lo
 	}
 
 	return SimpleWeaponCustomizationComponent{
-		DefaultCustomizations: defaultCustomizations,
-		CustomizationSlots:    customizationSlots,
-		OpticsPath:            lookupHash(component.OpticsPath),
-		MagazinePath:          lookupHash(component.MagazinePath),
-		MagazineSecondaryPath: lookupHash(component.MagazineSecondaryPath),
-		UnknownHash:           lookupHash(component.UnknownHash),
-		MuzzlePath:            lookupHash(component.MuzzlePath),
-		UnknownThinHash0:      lookupThinHash(component.UnknownThinHash0),
-		UnknownThinHash1:      lookupThinHash(component.UnknownThinHash1),
-		OpticsCrosshairParams: component.OpticsCrosshairParams,
-		Unknown0Path:          lookupHash(component.Unknown0Path),
-		Unknown1Path:          lookupHash(component.Unknown1Path),
-		UnderbarrelPath:       lookupHash(component.UnderbarrelPath),
-		MaterialOverride:      materialOverride,
+		DefaultCustomizations:        defaultCustomizations,
+		CustomizationSlots:           customizationSlots,
+		OpticsPath:                   lookupHash(component.OpticsPath),
+		MagazinePath:                 lookupHash(component.MagazinePath),
+		MagazineSecondaryPath:        lookupHash(component.MagazineSecondaryPath),
+		UnknownHash:                  lookupHash(component.UnknownHash),
+		MuzzlePath:                   lookupHash(component.MuzzlePath),
+		UnknownThinHash0:             lookupThinHash(component.UnknownThinHash0),
+		UnknownThinHash1:             lookupThinHash(component.UnknownThinHash1),
+		OpticsCrosshairParams:        component.OpticsCrosshairParams,
+		ScopedShadingEnvironment:     lookupHash(component.ScopedShadingEnvironment),
+		ScopedBlurShadingEnvironment: lookupHash(component.ScopedBlurShadingEnvironment),
+		UnderbarrelPath:              lookupHash(component.UnderbarrelPath),
+		MaterialOverride:             materialOverride,
 		TriggerSettings: SimpleWeaponTriggerSettings{
 			TriggerThreshold:                 component.TriggerSettings.TriggerThreshold,
 			TriggerThresholdRelease:          component.TriggerSettings.TriggerThresholdRelease,
