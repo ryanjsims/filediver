@@ -13,6 +13,7 @@ from .illuminate_building_monoplanar_material_loader import IlluminateBuildingMo
 from .illuminate_ruins_material_loader import IlluminateRuinsMaterialLoader
 from .lights_material_loader import LightsMaterialLoader
 from .lut_skin_material_loader import LutSkinMaterialLoader
+from .moon_material_loader import MoonMaterialLoader
 from .portal_material_loader import PortalMaterialLoader
 from .rock_material_loader import RockMaterialLoader
 from .rift_plant_material_loader import RiftPlantMaterialLoader
@@ -44,6 +45,7 @@ __all__ = [
     "IlluminateRuinsMaterialLoader",
     "LightsMaterialLoader",
     "LutSkinMaterialLoader",
+    "MoonMaterialLoader",
     "PortalMaterialLoader",
     "RockMaterialLoader",
     "RiftPlantMaterialLoader",
