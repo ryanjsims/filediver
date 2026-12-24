@@ -39,6 +39,7 @@ material_loaders: List[FilediverMaterialLoaderInterface] = [
     ConcreteAltMaterialLoader(),
     ConcreteMaterialLoader(),
     FenceMaterialLoader(),
+    GasGiantMaterialLoader(),
     IceRockMaterialLoader(),
     IlluminateBuildingMaterialLoader(),
     IlluminateBuildingMonoplanarMaterialLoader(),
