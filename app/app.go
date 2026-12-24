@@ -33,6 +33,7 @@ import (
 	extr_geogroup "github.com/xypwn/filediver/extractor/geometry_group"
 	extr_level "github.com/xypwn/filediver/extractor/level"
 	extr_material "github.com/xypwn/filediver/extractor/material"
+	materialgeometry "github.com/xypwn/filediver/extractor/material_geometry"
 	extr_package "github.com/xypwn/filediver/extractor/package"
 	extr_prefab "github.com/xypwn/filediver/extractor/prefab"
 	extr_shading_environment "github.com/xypwn/filediver/extractor/shading_environment"
@@ -452,24 +453,28 @@ func OpenGameDir(
 		var err error
 		skinOverrideGroups, err = LoadSkinOverrides(dataDir, mapping)
 		if err != nil {
-			return nil, fmt.Errorf("error loading skin overrides: %v", err)
+			//return nil, fmt.Errorf("error loading skin overrides: %v", err)
+			fmt.Printf("error loading skin overrides: %v", err)
 		}
 	}
 
 	weaponPaintSchemes, err := LoadPaintSchemes(dataDir, mapping)
 	if err != nil {
-		return nil, fmt.Errorf("error loading weapon paint schemes: %v", err)
+		//return nil, fmt.Errorf("error loading weapon paint schemes: %v", err)
+		fmt.Printf("error loading weapon paint schemes: %v", err)
 	}
 	attachmentSlots, err := LoadAttachmentSlots(dataDir, mapping, lookupHash)
 	if err != nil {
-		return nil, fmt.Errorf("error loading weapon attachment slots: %v", err)
+		//return nil, fmt.Errorf("error loading weapon attachment slots: %v", err)
+		fmt.Printf("error loading weapon attachment slots: %v", err)
 	}
 
 	entityVarMapping := LoadEntityVariableMappings(dataDir)
 
 	planetData, err := datalib.LoadPlanetData(lookupHash, lookupThinHash, lookupString)
 	if err != nil {
-		return nil, fmt.Errorf("error loading planet data: %v", err)
+		//return nil, fmt.Errorf("error loading planet data: %v", err)
+		fmt.Printf("error loading planet data: %v", err)
 	}
 	planetMap := make(map[string]datalib.PlanetData)
 	caser := getLowerCaser(language)
@@ -482,7 +487,8 @@ func OpenGameDir(
 	}
 	planetOverrides, err := datalib.LoadPlanetOverrideSettings(lookupHash, lookupThinHash, lookupString)
 	if err != nil {
-		return nil, fmt.Errorf("error loading planet overrides data: %v", err)
+		//return nil, fmt.Errorf("error loading planet overrides data: %v", err)
+		fmt.Printf("error loading planet overrides data: %v", err)
 	}
 	planetOverridesMap := make(datalib.PlanetOverridesMap)
 	for _, override := range planetOverrides {
@@ -491,7 +497,8 @@ func OpenGameDir(
 
 	environmentSettings, err := datalib.LoadEnvironmentSettings()
 	if err != nil {
-		return nil, fmt.Errorf("error loading environment settings: %v", err)
+		//return nil, fmt.Errorf("error loading environment settings: %v", err)
+		fmt.Printf("error loading environment settings: %v", err)
 	}
 	environmentMap := make(map[enum.PlanetType]datalib.EnvironmentSettings)
 	for _, setting := range environmentSettings {
@@ -815,7 +822,7 @@ func (a *App) ExtractFile(ctx context.Context, id stingray.FileID, outDir string
 			if extrFormat == "folder" {
 				extr = extr_material.ConvertToFolder
 			} else {
-				extr = extr_material.Convert(gltfDoc)
+				extr = materialgeometry.Convert(gltfDoc)
 			}
 		case "unit":
 			extr = extr_unit.Convert(gltfDoc)
