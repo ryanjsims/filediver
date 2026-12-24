@@ -154,24 +154,35 @@ func convertOpts(ctx *extractor.Context, imgOpts *extr_material.ImageOptions, gl
 		}
 	}
 
+	materialName := mat.BaseMaterial
+	if materialName.Value == 0 {
+		materialName = ctx.FileID().Name
+	}
 	var meshNodes []uint32
-	switch mat.BaseMaterial {
+	switch materialName {
 	case stingray.Sum("content/art_shared/skydome/materials/procedural_planets/moon_base"):
 		// Use the actual moon isosphere for visualizing the moon material
 		meshNodes, err = unit.AddMeshNodes(ctx.WithFileID(stingray.NewFileID(stingray.Sum("content/art_shared/skydome/planets/isosphere_moon"), stingray.Sum("unit"))), imgOpts, doc)
-		for idx := range meshNodes {
-			meshIdx := doc.Nodes[meshNodes[idx]].Mesh
-			if meshIdx == nil {
-				continue
-			}
-			for primIdx := range doc.Meshes[*meshIdx].Primitives {
-				doc.Meshes[*meshIdx].Primitives[primIdx].Material = &matIdx
-			}
-		}
+	case stingray.Sum("content/art_shared/skydome/materials/procedural_planets/gas_giant_base"):
+		// Use the actual moon isosphere for visualizing the moon material
+		meshNodes, err = unit.AddMeshNodes(ctx.WithFileID(stingray.NewFileID(stingray.Sum("content/art_shared/skydome/planets/isosphere_planet"), stingray.Sum("unit"))), imgOpts, doc)
+	case stingray.Sum("content/art_shared/skydome/materials/procedural_planets/astroid_belt"):
+		meshNodes, err = unit.AddMeshNodes(ctx.WithFileID(stingray.NewFileID(stingray.Sum("content/art_shared/skydome/planets/asteroid_belt_01"), stingray.Sum("unit"))), imgOpts, doc)
 	default:
 		meshNodes, err = addPlane(ctx, doc, matIdx)
 		if err != nil {
 			return err
+		}
+	}
+
+	// This will be a no-op for the plane visualizer since the extracted material has already been set
+	for idx := range meshNodes {
+		meshIdx := doc.Nodes[meshNodes[idx]].Mesh
+		if meshIdx == nil {
+			continue
+		}
+		for primIdx := range doc.Meshes[*meshIdx].Primitives {
+			doc.Meshes[*meshIdx].Primitives[primIdx].Material = &matIdx
 		}
 	}
 
