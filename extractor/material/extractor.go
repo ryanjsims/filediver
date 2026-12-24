@@ -942,6 +942,8 @@ func AddMaterial(ctx *extractor.Context, mat *material.Material, doc *gltf.Docum
 	var albedoPostProcess func(image.Image) (image.Image, error) = postProcessToOpaque
 	var normalPostProcess func(image.Image) (image.Image, error) = postProcessReconstructNormalZ
 	var colorFactor [4]float32
+	var metallic float32 = 1.0
+	var roughness float32 = 1.0
 	var emissiveFactor [3]float32
 	var emissiveStrength float32 = 1.0
 	var alphaCutoff float32 = 0.5
@@ -1179,6 +1181,31 @@ func AddMaterial(ctx *extractor.Context, mat *material.Material, doc *gltf.Docum
 				usedTextures[texUsageStr] = index
 			}
 			albedoPostProcess = postProcessToOpaque
+		case "ring_lut":
+			index, err := writeTexture(ctx, doc, mat.Textures[texUsage], nil, imgOpts, "")
+			if err != nil {
+				ctx.Warnf("writeTexture: %v: %v", texUsageStr, err)
+				continue
+			}
+			baseColorTexture = &gltf.TextureInfo{
+				Index: index,
+			}
+			emissiveStrengthSetting, ok := mat.Settings[stingray.Sum("emissive_strength").Thin()]
+			if !ok {
+				continue
+			}
+			emissiveStrength = emissiveStrengthSetting[0]
+			emissiveColorSetting, ok := mat.Settings[stingray.Sum("emissive_color").Thin()]
+			if !ok {
+				continue
+			}
+			emissiveFactor[0] = emissiveColorSetting[0]
+			emissiveFactor[1] = emissiveColorSetting[1]
+			emissiveFactor[2] = emissiveColorSetting[2]
+			metallic = 0.0
+			alphaMode = gltf.AlphaBlend
+			doubleSided = true
+			usedTextures[texUsageStr] = index
 		case "normal_specular_ao", "base_data":
 			// GLTF normals will look wonky, but our own material will be able to use the specular+ao in this map
 			// in blender
@@ -1698,6 +1725,8 @@ func AddMaterial(ctx *extractor.Context, mat *material.Material, doc *gltf.Docum
 		PBRMetallicRoughness: &gltf.PBRMetallicRoughness{
 			BaseColorTexture:         baseColorTexture,
 			MetallicRoughnessTexture: metallicRoughnessTexture,
+			MetallicFactor:           &metallic,
+			RoughnessFactor:          &roughness,
 		},
 		EmissiveTexture:  emissiveTexture,
 		EmissiveFactor:   emissiveFactor,
@@ -1741,7 +1770,7 @@ func AddMaterial(ctx *extractor.Context, mat *material.Material, doc *gltf.Docum
 			doc.Materials[len(doc.Materials)-1].Extensions = make(map[string]interface{})
 		}
 		strength := make(map[string]interface{})
-		if emissiveStrength > 1.0 {
+		if emissiveStrength > 1.0 || emissiveStrength == 0.0 {
 			strength["emissiveStrength"] = emissiveStrength
 		} else if emissiveStrength != 0.0 {
 			strength["emissiveStrength"] = 1.0 / emissiveStrength
@@ -1773,7 +1802,7 @@ func AddMaterial(ctx *extractor.Context, mat *material.Material, doc *gltf.Docum
 				doc.Materials[len(doc.Materials)-1].Extensions = make(map[string]interface{})
 			}
 			strength := make(map[string]interface{})
-			if emissiveIntensity[0] > 1.0 {
+			if emissiveIntensity[0] > 1.0 || emissiveIntensity[0] == 0.0 {
 				strength["emissiveStrength"] = emissiveIntensity[0]
 			} else if emissiveIntensity[0] != 0.0 {
 				strength["emissiveStrength"] = 1.0 / emissiveIntensity[0]
