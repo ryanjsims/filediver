@@ -263,6 +263,8 @@ func getWeaponEntityHashFromUnitHash(weaponUnit stingray.Hash) stingray.Hash {
 		weaponUnit = stingray.Hash{Value: 0xcf5f176e0e322be1}
 	case stingray.Sum("content/fac_helldivers/equipment/primary_weapons/plasma_rifle_charge/plasma_rifle_charge"):
 		weaponUnit = stingray.Hash{Value: 0xfb3a19078694708a}
+	case stingray.Sum("content/fac_helldivers/equipment/primary_weapons/personal_defense_weapon_pepper/personal_defense_weapon_pepper"):
+		weaponUnit = stingray.Sum("content/fac_helldivers/equipment/primary_weapons/personal_defense_weapon/personal_defense_weapon_pepper")
 	}
 	return weaponUnit
 }
