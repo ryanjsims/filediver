@@ -166,7 +166,7 @@ func convertOpts(ctx *extractor.Context, imgOpts *extr_material.ImageOptions, gl
 	case stingray.Sum("content/art_shared/skydome/materials/procedural_planets/gas_giant_base"):
 		// Use the actual moon isosphere for visualizing the moon material
 		meshNodes, err = unit.AddMeshNodes(ctx.WithFileID(stingray.NewFileID(stingray.Sum("content/art_shared/skydome/planets/isosphere_planet"), stingray.Sum("unit"))), imgOpts, doc)
-	case stingray.Hash{Value: 0x979fb7aca4285e76}: // Planet ring base material
+	case stingray.Hash{Value: 0x979fb7aca4285e76}, stingray.Sum("content/art_shared/skydome/base_shaders/mission_planet_ring_base"): // Planet ring base material
 		meshNodes, err = unit.AddMeshNodes(ctx.WithFileID(stingray.NewFileID(stingray.Sum("content/art_shared/skydome/planets/planet_disc"), stingray.Sum("unit"))), imgOpts, doc)
 	case stingray.Sum("content/art_shared/skydome/materials/procedural_planets/astroid_belt"):
 		meshNodes, err = unit.AddMeshNodes(ctx.WithFileID(stingray.NewFileID(stingray.Sum("content/art_shared/skydome/planets/asteroid_belt_01"), stingray.Sum("unit"))), imgOpts, doc)

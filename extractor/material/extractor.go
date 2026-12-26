@@ -1812,6 +1812,27 @@ func AddMaterial(ctx *extractor.Context, mat *material.Material, doc *gltf.Docum
 			}
 			doc.Materials[len(doc.Materials)-1].Extensions["KHR_materials_emissive_strength"] = strength
 		}
+
+		// Sun material
+		emissiveColor, ok := mat.Settings[stingray.Sum("self_emissive_color").Thin()]
+		if ok {
+			doc.Materials[len(doc.Materials)-1].EmissiveFactor[0] = emissiveColor[0]
+			doc.Materials[len(doc.Materials)-1].EmissiveFactor[1] = emissiveColor[1]
+			doc.Materials[len(doc.Materials)-1].EmissiveFactor[2] = emissiveColor[2]
+		}
+
+		emissiveIntensity, ok = mat.Settings[stingray.Sum("self_emissive_intensity").Thin()]
+		if ok {
+			strength := make(map[string]any)
+			strength["emissiveStrength"] = emissiveIntensity[0]
+			if doc.Materials[len(doc.Materials)-1].Extensions == nil {
+				doc.Materials[len(doc.Materials)-1].Extensions = make(gltf.Extensions)
+			}
+			if !slices.Contains(doc.ExtensionsUsed, "KHR_materials_emissive_strength") {
+				doc.ExtensionsUsed = append(doc.ExtensionsUsed, "KHR_materials_emissive_strength")
+			}
+			doc.Materials[len(doc.Materials)-1].Extensions["KHR_materials_emissive_strength"] = strength
+		}
 	}
 	if len(mat.Settings) != 0 {
 		roughnessSetting, ok := mat.Settings[stingray.Sum("roughness").Thin()]
