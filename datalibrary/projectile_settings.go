@@ -156,7 +156,7 @@ type rawProjectileInfo struct {
 	LifeTime                          float32
 	DamageInfoType                    enum.DamageInfoType
 	PenetrationSlowdown               float32
-	_                                 [4]uint8
+	UnkFloat2                         float32
 	ParticleThrusterEffectPath        stingray.Hash // [particles]
 	LowAmmoParticleThrusterEffectPath stingray.Hash // [particles]
 	ParticleThrusterEffectLength      float32
@@ -174,6 +174,7 @@ type rawProjectileInfo struct {
 	ExplosionDelay                    float32
 	ExplosionTypeExpire               enum.ExplosionType
 	ArmingDistance                    float32
+	UnkFloat3                         float32
 	DecalSize                         float32
 	SurfaceImpactType                 enum.SurfaceImpactType
 	RicochetImpactType                enum.SurfaceImpactType
@@ -187,7 +188,7 @@ type rawProjectileInfo struct {
 	AudioRicochetEvent                uint32
 	AudioTrailEventStart              uint32
 	AudioTrailEventStop               uint32
-	UnkFloat2                         float32           // name length 31
+	UnkFloat4                         float32           // name length 31
 	UnkAudioEvent                     stingray.ThinHash // name length 28
 	UnkBool2                          uint8             // name length 28
 	_                                 [3]uint8
@@ -201,7 +202,6 @@ type rawProjectileInfo struct {
 	UnkBitfield2                      ProjectileInfoBitfield2
 	_                                 [3]uint8
 	UnkVector                         mgl32.Vec3 // name length 34
-	_                                 [4]uint8
 }
 
 type ProjectileInfo struct {
@@ -221,6 +221,7 @@ type ProjectileInfo struct {
 	LifeTime                          float32                                   `json:"life_time"`
 	DamageInfoType                    enum.DamageInfoType                       `json:"damage_info_type"`
 	PenetrationSlowdown               float32                                   `json:"penetration_slowdown"`
+	UnkFloat2                         float32                                   `json:"unk_float2"`
 	ParticleThrusterEffectPath        string                                    `json:"particle_thruster_effect_path"`          // [particles]
 	LowAmmoParticleThrusterEffectPath string                                    `json:"low_ammo_particle_thruster_effect_path"` // [particles]
 	ParticleThrusterEffectLength      float32                                   `json:"particle_thruster_effect_length"`
@@ -236,6 +237,7 @@ type ProjectileInfo struct {
 	ExplosionDelay                    float32                                   `json:"explosion_delay"`
 	ExplosionTypeExpire               enum.ExplosionType                        `json:"explosion_type_expire"`
 	ArmingDistance                    float32                                   `json:"arming_distance"`
+	UnkFloat3                         float32                                   `json:"unk_float3"`
 	DecalSize                         float32                                   `json:"decal_size"`
 	SurfaceImpactType                 enum.SurfaceImpactType                    `json:"surface_impact_type"`
 	RicochetImpactType                enum.SurfaceImpactType                    `json:"ricochet_impact_type"`
@@ -249,7 +251,7 @@ type ProjectileInfo struct {
 	AudioRicochetEvent                uint32                                    `json:"audio_ricochet_event"`
 	AudioTrailEventStart              uint32                                    `json:"audio_trail_event_start"`
 	AudioTrailEventStop               uint32                                    `json:"audio_trail_event_stop"`
-	UnkFloat2                         float32                                   `json:"unk_float2"`      // name length 31
+	UnkFloat4                         float32                                   `json:"unk_float4"`      // name length 31
 	UnkAudioEvent                     string                                    `json:"unk_audio_event"` // name length 28
 	UnkBool2                          uint8                                     `json:"unk_bool2"`       // name length 28
 	StatusEffectVolumeTemplate        enum.ProjectileStatusEffectVolumeTemplate `json:"status_effect_volume_template"`
@@ -280,6 +282,7 @@ func (a rawProjectileInfo) Resolve(lookupHash HashLookup, lookupThinHash ThinHas
 		LifeTime:                          a.LifeTime,
 		DamageInfoType:                    a.DamageInfoType,
 		PenetrationSlowdown:               a.PenetrationSlowdown,
+		UnkFloat2:                         a.UnkFloat2,
 		ParticleThrusterEffectPath:        lookupHash(a.ParticleThrusterEffectPath),
 		LowAmmoParticleThrusterEffectPath: lookupHash(a.LowAmmoParticleThrusterEffectPath),
 		ParticleThrusterEffectLength:      a.ParticleThrusterEffectLength,
@@ -295,6 +298,7 @@ func (a rawProjectileInfo) Resolve(lookupHash HashLookup, lookupThinHash ThinHas
 		ExplosionDelay:                    a.ExplosionDelay,
 		ExplosionTypeExpire:               a.ExplosionTypeExpire,
 		ArmingDistance:                    a.ArmingDistance,
+		UnkFloat3:                         a.UnkFloat3,
 		DecalSize:                         a.DecalSize,
 		SurfaceImpactType:                 a.SurfaceImpactType,
 		RicochetImpactType:                a.RicochetImpactType,
@@ -308,7 +312,7 @@ func (a rawProjectileInfo) Resolve(lookupHash HashLookup, lookupThinHash ThinHas
 		AudioRicochetEvent:                a.AudioRicochetEvent,
 		AudioTrailEventStart:              a.AudioTrailEventStart,
 		AudioTrailEventStop:               a.AudioTrailEventStop,
-		UnkFloat2:                         a.UnkFloat2,
+		UnkFloat4:                         a.UnkFloat4,
 		UnkAudioEvent:                     lookupThinHash(a.UnkAudioEvent),
 		UnkBool2:                          a.UnkBool2,
 		StatusEffectVolumeTemplate:        a.StatusEffectVolumeTemplate,
